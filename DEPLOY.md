@@ -226,7 +226,10 @@ The **Off-site backups** page holds backup schedules and destinations.
 - A *destination* is a mounted folder outside the data directory, SFTP, WebDAV
   (Fylun Files, Nextcloud, ...), S3-compatible storage, Google Drive, OneDrive
   or Dropbox. **Test** writes, reads back and deletes a small probe file.
-  Copies go to `<server-id>/<schedule-id>/` under the destination path.
+  Copies go to `<server-id>/<schedule-id>/` under the destination path. On
+  a local or mounted folder, folders the panel creates are 0700 and copies
+  0600, like the local archives (mount options decide on filesystems
+  without Unix modes, such as CIFS).
 - **Retention** is per schedule, per destination, per server: the newest N
   copies are kept. Older copies are deleted only after the new one has been
   fully uploaded and verified (size and, where the backend has one, hash);

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -583,5 +584,34 @@ func TestSFTPRequiresAPinnedHostKeyAndRoundTrips(t *testing.T) {
 	}
 	if !bytes.Equal(back.Bytes(), data) {
 		t.Fatal("sftp round trip differs")
+	}
+}
+
+// Local archives are 0600 in a 0700 data directory. A copy on a local or
+// mounted destination (often a shared NAS) must not be more readable than
+// the original: rclone's local backend creates files 0666 and folders 0777
+// minus the umask, which left world-readable worlds - server.properties and
+// its RCON password included - on the share.
+func TestLocalDestinationCopiesArePrivate(t *testing.T) {
+	old := syscall.Umask(0o022)
+	defer syscall.Umask(old)
+	root := filepath.Join(t.TempDir(), "nas", "arcade")
+	r, err := Open(context.Background(), Settings{Name: "t", Kind: KindLocal, Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	obj, err := r.Upload(context.Background(), "s1/b1", "20260101-000000-000-s1.tar.gz", bytes.NewReader([]byte("world")), 5, time.Now(), Encryption{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{root, filepath.Join(root, "s1"), filepath.Join(root, "s1", "b1"), filepath.Join(root, filepath.FromSlash(obj.Name))} {
+		st, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s is %v: readable by other users", p, st.Mode().Perm())
+		}
 	}
 }

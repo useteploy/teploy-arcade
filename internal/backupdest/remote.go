@@ -37,6 +37,9 @@ type Object struct {
 type Remote struct {
 	f    fs.Fs
 	kind string
+	// localRoot is the destination folder of a local destination, whose
+	// folders and files the panel makes private itself (see privateLocal).
+	localRoot string
 	// Whole-transfer retries, on top of rclone's own per-request retries and
 	// per-chunk resumption. Fields so a test can shrink them.
 	Attempts int
@@ -72,7 +75,36 @@ func Open(ctx context.Context, s Settings) (*Remote, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not open the destination: %w", err)
 	}
-	return &Remote{f: f, kind: s.Kind, Attempts: 3, Backoff: 15 * time.Second}, nil
+	r := &Remote{f: f, kind: s.Kind, Attempts: 3, Backoff: 15 * time.Second}
+	if s.Kind == KindLocal {
+		r.localRoot = s.Path
+	}
+	return r, nil
+}
+
+// privateLocalDir creates a local destination's folder for dir owner-only
+// before anything is written into it. rclone's local backend creates
+// folders 0777 and files 0666 (less the umask), so on a shared mount a copy
+// of a world would be readable by every user, while the archive it copies is
+// 0600 in a 0700 data directory. Folders that already exist are left alone:
+// the operator owns the destination root.
+func (r *Remote) privateLocalDir(dir string) error {
+	if r.localRoot == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(r.localRoot, filepath.FromSlash(dir)), 0o700); err != nil {
+		return fmt.Errorf("could not create the destination folder: %w", err)
+	}
+	return nil
+}
+
+// privateLocalFile narrows a finished local copy to 0600. Best effort: some
+// mounted filesystems (CIFS, FAT) do not keep modes, and their mount options
+// decide instead.
+func (r *Remote) privateLocalFile(remote string) {
+	if r.localRoot != "" {
+		_ = os.Chmod(filepath.Join(r.localRoot, filepath.FromSlash(remote)), 0o600)
+	}
 }
 
 // Close releases pooled connections (SFTP keeps some open).
@@ -259,6 +291,9 @@ func (r *Remote) Upload(ctx context.Context, dir, name string, src io.ReaderAt, 
 		name += EncryptedSuffix
 	}
 	remote := joinRemote(dir, name)
+	if err := r.privateLocalDir(dir); err != nil {
+		return Object{}, err
+	}
 	attempts := max(r.Attempts, 1)
 	backoff := r.Backoff
 	var lastErr error
@@ -339,6 +374,7 @@ func (r *Remote) uploadOnce(ctx context.Context, remote string, src io.ReaderAt,
 		}
 		_ = moved
 	}
+	r.privateLocalFile(remote)
 	final, err := r.verify(ctx, remote, total, sums)
 	if err != nil {
 		return Object{}, err
