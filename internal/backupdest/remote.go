@@ -632,6 +632,9 @@ const ProbeName = ".arcade-probe-"
 // deleted.
 func (r *Remote) Probe(ctx context.Context) (err error) {
 	defer func() { err = clean(err) }()
+	if err := r.privateLocalDir(""); err != nil {
+		return err
+	}
 	_ = r.f.Mkdir(ctx, "") // some credentials cannot create buckets; Put will say if it matters
 	data := make([]byte, 4096)
 	if _, err := rand.Read(data); err != nil {

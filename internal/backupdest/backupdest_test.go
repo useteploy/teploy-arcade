@@ -635,3 +635,27 @@ func TestEveryKindSerialisesItsFieldsAsAList(t *testing.T) {
 		}
 	}
 }
+
+// Test connection is usually the first thing to touch a new local
+// destination; its probe created the folder with rclone's 0777-less-umask
+// before any upload could create it privately.
+func TestLocalProbeCreatesThePrivateFolder(t *testing.T) {
+	old := syscall.Umask(0o022)
+	defer syscall.Umask(old)
+	root := filepath.Join(t.TempDir(), "mnt", "copies")
+	r, err := Open(context.Background(), Settings{Name: "t", Kind: KindLocal, Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Probe(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("the probe created %s as %v", root, st.Mode().Perm())
+	}
+}
