@@ -52,7 +52,8 @@ type Remote struct {
 var ErrHostKeyNotPinned = errors.New("this SFTP destination has no pinned host key; run Test connection and pin the key the server presents")
 
 // Open connects to a destination.
-func Open(ctx context.Context, s Settings) (*Remote, error) {
+func Open(ctx context.Context, s Settings) (_ *Remote, err error) {
+	defer func() { err = clean(err) }()
 	if err := Validate(s); err != nil {
 		return nil, err
 	}
@@ -286,7 +287,8 @@ func (r *Remote) useTempName() bool {
 //
 // src is read through an io.ReaderAt so a failed attempt can start over
 // without the caller rewinding anything; nothing is spooled to local disk.
-func (r *Remote) Upload(ctx context.Context, dir, name string, src io.ReaderAt, size int64, modTime time.Time, enc Encryption) (Object, error) {
+func (r *Remote) Upload(ctx context.Context, dir, name string, src io.ReaderAt, size int64, modTime time.Time, enc Encryption) (_ Object, err error) {
+	defer func() { err = clean(err) }()
 	if enc.Enabled() {
 		name += EncryptedSuffix
 	}
@@ -425,7 +427,8 @@ func objectOf(ctx context.Context, o fs.Object) Object {
 
 // List returns the objects and sub-folders directly inside dir. A folder that
 // does not exist yet is empty, not an error.
-func (r *Remote) List(ctx context.Context, dir string) ([]Object, []string, error) {
+func (r *Remote) List(ctx context.Context, dir string) (_ []Object, _ []string, err error) {
+	defer func() { err = clean(err) }()
 	entries, err := r.f.List(ctx, dir)
 	if errors.Is(err, fs.ErrorDirNotFound) {
 		return nil, nil, nil
@@ -447,7 +450,8 @@ func (r *Remote) List(ctx context.Context, dir string) ([]Object, []string, erro
 }
 
 // Delete removes one object.
-func (r *Remote) Delete(ctx context.Context, name string) error {
+func (r *Remote) Delete(ctx context.Context, name string) (err error) {
+	defer func() { err = clean(err) }()
 	o, err := r.f.NewObject(ctx, name)
 	if err != nil {
 		return err
@@ -466,7 +470,8 @@ func (r *Remote) Delete(ctx context.Context, name string) error {
 //
 // Stale in-flight uploads of this panel's own (older than a day) are swept
 // here too: they are not backups and nothing else will remove them.
-func (r *Remote) Prune(ctx context.Context, dir string, keep int, verified Object, ours func(name string) bool) ([]string, error) {
+func (r *Remote) Prune(ctx context.Context, dir string, keep int, verified Object, ours func(name string) bool) (_ []string, err error) {
+	defer func() { err = clean(err) }()
 	if keep <= 0 {
 		return nil, nil
 	}
@@ -511,7 +516,8 @@ func (r *Remote) Prune(ctx context.Context, dir string, keep int, verified Objec
 // encrypted. A dropped connection resumes from the byte it reached instead of
 // starting over. The raw byte count must equal the object's size and, where
 // the backend reports one, the hash must match.
-func (r *Remote) Download(ctx context.Context, name string, dst io.Writer, ids []age.Identity) (int64, error) {
+func (r *Remote) Download(ctx context.Context, name string, dst io.Writer, ids []age.Identity) (_ int64, err error) {
+	defer func() { err = clean(err) }()
 	o, err := r.f.NewObject(ctx, name)
 	if err != nil {
 		return 0, fmt.Errorf("no such backup on the destination: %w", err)
@@ -561,6 +567,10 @@ func (r *Remote) Download(ctx context.Context, name string, dst io.Writer, ids [
 	return n, nil
 }
 
+// reopenDelay is the pause before reopening a dropped download; a variable
+// so tests need not wait for it.
+var reopenDelay = 2 * time.Second
+
 // reopenReader resumes a dropped download at the offset it had reached.
 type reopenReader struct {
 	ctx      context.Context
@@ -581,7 +591,10 @@ func (r *reopenReader) Read(p []byte) (int, error) {
 			if err != nil {
 				if r.attempts > 0 && r.ctx.Err() == nil {
 					r.attempts--
-					time.Sleep(2 * time.Second)
+					select {
+					case <-r.ctx.Done():
+					case <-time.After(reopenDelay):
+					}
 					continue
 				}
 				return 0, err
@@ -617,7 +630,8 @@ const ProbeName = ".arcade-probe-"
 // Probe proves the destination works end to end: the folder can be created,
 // a small file written, listed with its size, read back byte-for-byte, and
 // deleted.
-func (r *Remote) Probe(ctx context.Context) error {
+func (r *Remote) Probe(ctx context.Context) (err error) {
+	defer func() { err = clean(err) }()
 	_ = r.f.Mkdir(ctx, "") // some credentials cannot create buckets; Put will say if it matters
 	data := make([]byte, 4096)
 	if _, err := rand.Read(data); err != nil {

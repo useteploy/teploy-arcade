@@ -429,6 +429,12 @@ Invariants kept, and how:
 - Remote retention runs only after the new copy is verified (size, and hash
   where the backend has one) and re-listed; it never deletes the verified copy
   or names this panel did not write.
+- Errors leave `internal/backupdest` with URL queries and user info
+  stripped: backends use pre-authenticated URLs of their own (OneDrive
+  upload sessions, Drive resumable sessions, pre-signed redirects) and
+  net/http quotes them in transport errors, which become status shown to
+  viewers and MCP tokens, audit and webhook text. WebDAV URLs and S3
+  endpoints cannot carry a query (fixed in review).
 - Webhooks follow the plugin outbound policy (HTTPS, public IPs checked on the
   dialled address, no redirects; private opt-in by env). Restore stays admin.
   MCP gets no delete/restore/secrets.

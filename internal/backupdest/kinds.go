@@ -287,6 +287,12 @@ func validateHTTPURL(raw, label string) error {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return fmt.Errorf("%s must be an http(s) URL without embedded credentials", label)
 	}
+	// rclone appends object paths to the URL as written, so a query string
+	// ends up in front of every path ("/dav?token=x/arcade") - and whatever
+	// it carries would be quoted in every connection error.
+	if u.RawQuery != "" || u.ForceQuery {
+		return fmt.Errorf("%s cannot carry a query string; use the credential fields instead", label)
+	}
 	return nil
 }
 

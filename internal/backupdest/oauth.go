@@ -158,7 +158,8 @@ func BeginOAuth(kind string, options, secrets map[string]string) (OAuthStart, er
 //
 // It returns the token JSON to store as the "token" secret and, for OneDrive,
 // the drive_id/drive_type options the backend requires.
-func FinishOAuth(ctx context.Context, kind string, options, secrets map[string]string, start OAuthStart, pasted string) (string, map[string]string, error) {
+func FinishOAuth(ctx context.Context, kind string, options, secrets map[string]string, start OAuthStart, pasted string) (_ string, _ map[string]string, err error) {
+	defer func() { err = clean(err) }()
 	cfg, _, err := oauthConfigFor(kind, options, secrets)
 	if err != nil {
 		return "", nil, err
@@ -300,7 +301,8 @@ func oneDriveDefaultDrive(ctx context.Context, accessToken string) (string, stri
 // token, refreshing it through the same configuration path the backends use;
 // a refreshed token reaches Settings.OnSecretUpdate. Test connection uses it
 // to check a token before touching any file.
-func OAuthClient(ctx context.Context, s Settings) (*http.Client, error) {
+func OAuthClient(ctx context.Context, s Settings) (_ *http.Client, err error) {
+	defer func() { err = clean(err) }()
 	cfg, _, err := oauthConfigFor(s.Kind, s.Options, s.Secrets)
 	if err != nil {
 		return nil, err
