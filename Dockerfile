@@ -12,9 +12,12 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # Run
 # R70 (audit pass 7): Alpine 3.20 left scheduled support in April 2026;
 # 3.24 is a supported branch. The runtime packages (docker-cli,
-# ca-certificates, tzdata) re-resolve from 3.24's repos on every build.
+# ca-certificates, tzdata) re-resolve from 3.24's repos on every build, and
+# `apk upgrade` pulls the branch's security fixes for the base packages (musl,
+# busybox, openssl, zlib) that the pinned digest predates, so the image scan
+# reflects the current branch rather than the day the digest was taken.
 FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
-RUN apk add --no-cache ca-certificates docker-cli tzdata
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates docker-cli tzdata
 WORKDIR /app
 # The frontend is embedded in the binary, so nothing else ships.
 COPY --from=build /out/teploy-arcade /app/teploy-arcade
