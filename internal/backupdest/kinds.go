@@ -141,7 +141,9 @@ var kindSpecs = []KindSpec{
 func Kinds() []KindSpec {
 	out := make([]KindSpec, len(kindSpecs))
 	for i, k := range kindSpecs {
-		k.Fields = slices.Clone(k.Fields)
+		// Never nil: a kind without settings (local) is an empty list to
+		// the UI, not null.
+		k.Fields = append([]Field{}, k.Fields...)
 		out[i] = k
 	}
 	return out

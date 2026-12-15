@@ -113,7 +113,7 @@ function destinationDialog(kinds, dest, onSaved) {
     const set = new Set((dest && dest.secrets_set) || []);
     clear.clear();
     let html = offsiteField('Path', `<input class="inp mono" id="dPath" value="${esc(dest ? dest.path : '')}">`, esc(spec.path_help));
-    for (const f of spec.fields) {
+    for (const f of spec.fields || []) {
       if (f.managed) continue;
       const label = esc(f.label) + (f.required ? '' : ' <span class="muted">(optional)</span>') + (f.secret && set.has(f.key) ? ' <span class="muted">(set)</span>' : '');
       let control;

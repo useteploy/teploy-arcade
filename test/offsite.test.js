@@ -64,5 +64,10 @@ check('secret inputs are never pre-filled with a value', () => {
   assert(!/value="\$\{esc\(dest\.secrets/.test(src));
 });
 
+check('the destination dialog survives a kind with no settings (local)', () => {
+  // A null or empty field list must not throw before Save is wired.
+  assert(/for \(const f of spec\.fields \|\| \[\]\)/.test(src));
+});
+
 if (failed) { console.error(`${failed} offsite check(s) failed`); process.exit(1); }
 console.log('offsite: all checks passed');

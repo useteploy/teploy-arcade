@@ -615,3 +615,23 @@ func TestLocalDestinationCopiesArePrivate(t *testing.T) {
 		}
 	}
 }
+
+// The destination dialog iterates every kind's fields, and its first
+// (default) kind is "local", which has none. A nil slice serialised as null
+// and the dialog threw before it attached its Save handler: Add destination
+// could not add anything until another type was chosen and back.
+func TestEveryKindSerialisesItsFieldsAsAList(t *testing.T) {
+	b, err := json.Marshal(Kinds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []map[string]any
+	if err := json.Unmarshal(b, &kinds); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range kinds {
+		if _, ok := k["fields"].([]any); !ok {
+			t.Errorf("%v: fields = %v, want a JSON list", k["kind"], k["fields"])
+		}
+	}
+}
