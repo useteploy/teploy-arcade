@@ -397,3 +397,69 @@ Gates rerun on the sealed tree (2026-10-07): go vet ./... clean; go vet -tags in
 ## Suite runs as root and unprivileged (2026-10-30) - closed
 
 The unit suite now passes both as root and as a non-root user (uid 1000) in the Teploy Ship Go sandbox, so it no longer needs a root opt-in. `TestAnImportedServerRunsItsOwnJar`, recorded above as "environmental (live Docker required)", was a seam bypass: import's docker preflight called `dockerAvailable()` directly instead of the `dockerReachable` seam Create and Start use, so the test could not stand in for a daemon. Import now asks the same seam (production behaviour unchanged) and the test asserts the import job finished. Write-failure tests no longer use 0500 permission bits root ignores: the backup test injects EROFS through a `createArchiveTemp` seam, the clone test puts a directory where servers.json is published. Ownership tests no longer assume the runner is neither root nor uid 1000: as root they hand the fixture to the game user for real, they compare against the owner read before the write, and panel-state handovers are checked against the data directory's actual owner, with tree handovers (Lchown) distinguished from per-file owner preservation.
+
+## Off-site backups (2026-12-14, branch feat/backup-destinations) - built; items deferred below
+
+Backup schedules (calendar recurrence, one or more servers), destinations
+(rclone v1.76.1 as a library: local, sftp, s3, drive, onedrive, dropbox,
+webdav only, behind `internal/backupdest`), per-destination retention, age
+encryption, status and webhook alerts, restore from a destination, scoped MCP
+listing and run-now, and the UI. Upgrade from v0.31.0 is covered by a fixture
+written by the real v0.31.0 binary (`internal/arcade/testdata/upgrade-v0.31.0`).
+
+Invariants kept, and how:
+
+- Quiesce/archive is unchanged (`createBackup` is the old `CreateBackup`); the
+  upload reads a descriptor opened at publish time, outside fsMu, so local
+  retention cannot remove the file under it and file edits are not blocked
+  for an hours-long transfer.
+- Restore from a destination downloads under a capacity lease that is
+  released before `restoreArchive` takes fsMu and its own lease (fsMu ->
+  capacity stays the only order), then runs the existing journaled restore
+  (stopped-state gate, rollback). The download is never published under
+  `backups/`, so local retention cannot race it.
+- offsite.mu may take the registry read lock, never the reverse; nothing
+  taking fsMu/editMu/scheduler locks is called under it.
+- Off-site state uses the private atomic writer (0600) and is created only on
+  first use; no v0.31.0 file is migrated or renamed by this branch.
+- Remote retention runs only after the new copy is verified (size, and hash
+  where the backend has one) and re-listed; it never deletes the verified copy
+  or names this panel did not write.
+- Webhooks follow the plugin outbound policy (HTTPS, public IPs checked on the
+  dialled address, no redirects; private opt-in by env). Restore stays admin.
+  MCP gets no delete/restore/secrets.
+
+Decisions an operator should know (not defects):
+
+- **OB-01 Secrets at rest are plaintext in `backup-secrets.json` (0600).** The
+  spec asked for a panel-held key "if the codebase has a pattern"; it does not
+  (users.json and mcp-tokens.json rely on file permissions), and a key on the
+  same disk adds no protection. Write-only via API/UI, never logged/audited.
+- **OB-02 SFTP requires a pinned host key** (TOFU through the UI with an
+  explicit fingerprint check). Stricter than rclone's default, deliberately.
+- **OB-03 Destinations may be on private networks** (a NAS, Fylun Files on a
+  LAN) - the point of the feature - so the plugin public-only policy is not
+  applied to them; they are admin-configured. Webhooks keep the public policy.
+- **OB-04 age limits are kept:** passphrase and recipients cannot be combined;
+  post-quantum and classic recipients cannot be mixed; age plugin recipients
+  are refused (no external plugin binaries are executed).
+
+Deferred / not verified here:
+
+- **OB-05** OAuth (Drive/OneDrive/Dropbox) and token refresh are tested
+  against in-process fakes of the token and Graph endpoints, not against the
+  real providers. First real sign-in should be watched.
+- **OB-06** S3 is exercised only through validation and config building, not
+  against an S3 server; local, SFTP and WebDAV run end to end in tests.
+- **OB-07** A failed upload retries the whole object (3 attempts, 15 s
+  doubling backoff). Within one attempt the backends' own chunked/resumable
+  sessions apply (S3 multipart, Drive resumable, OneDrive upload sessions,
+  Dropbox upload sessions); WebDAV uploads are a single PUT (Nextcloud
+  chunking is vendor-specific and not enabled). Downloads resume by range.
+- **OB-08** Legacy per-server tasks keep host-local daily/once semantics; the
+  calendar recurrence is used by backup schedules only.
+- **OB-09** A schedule run is not cancellable from the UI; panel shutdown
+  cancels it (status records the interruption) and the next occurrence runs.
+- **OB-10** Not verified against a live Docker game server or a real 2.3 GB
+  world; uploads stream with constant memory (no 2x disk), proven on small
+  archives and by construction.

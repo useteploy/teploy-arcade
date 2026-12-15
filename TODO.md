@@ -37,6 +37,11 @@ and it costs nothing sitting stopped.
 - [ ] **Get the backups off the box.** All 8 servers have one backup (9.2 GB),
       but they sit on the same disk as the servers they protect. A disk failure
       takes both. Nothing about this is done until a copy exists elsewhere.
+      *The feature now exists* (branch `feat/backup-destinations`: backup
+      schedules with SFTP/WebDAV/S3/Drive/OneDrive/Dropbox/local destinations,
+      retention, age encryption, restore from a destination). Still open
+      operationally until it is deployed, a schedule runs, and a copy is
+      restored from the destination.
 - [ ] **Verify a restore.** A backup that has never been restored is a
       hypothesis. Restore the smallest idle server end to end and confirm the
       world comes back.

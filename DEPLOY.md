@@ -211,6 +211,89 @@ rather than reporting a number the container is not actually held to.
 
 Plugin downloads use public HTTPS destinations and a pinned resolved public IP for each request. Redirect targets are checked too. If your deployment deliberately trusts a private mirror, set `TEPLOY_ARCADE_ALLOW_PRIVATE_PLUGIN_HOSTS=1`. If it also requires unencrypted HTTP, set `TEPLOY_ARCADE_ALLOW_HTTP_PLUGINS=1`. These are operator-wide trust exceptions; leave both unset for public installations. Supply an expected SHA-256 when available, and install only plugins you trust to execute inside the game runtime.
 
+## Off-site backups
+
+The **Off-site backups** page holds backup schedules and destinations.
+
+- A *schedule* covers one or more servers and runs daily, weekly on chosen days
+  or monthly on a day of the month, at a wall-clock time in an IANA zone (host
+  local by default). Daylight-saving changes neither double nor skip a run: a
+  time inside a spring-forward gap runs when the clock reaches it (02:30 runs
+  at 03:00), and a repeated fall-back hour runs once. A panel that was down
+  catches up once, not once per missed day. Each run takes a normal backup of
+  every server (with the save-pause cycle; local "Keep last" still applies)
+  and then copies it to each of the schedule's destinations.
+- A *destination* is a mounted folder outside the data directory, SFTP, WebDAV
+  (Fylun Files, Nextcloud, ...), S3-compatible storage, Google Drive, OneDrive
+  or Dropbox. **Test** writes, reads back and deletes a small probe file.
+  Copies go to `<server-id>/<schedule-id>/` under the destination path.
+- **Retention** is per schedule, per destination, per server: the newest N
+  copies are kept. Older copies are deleted only after the new one has been
+  fully uploaded and verified (size and, where the backend has one, hash);
+  files this panel did not write are never touched.
+- **SFTP** requires a pinned host key. The first Test shows the key the server
+  presents; compare its fingerprint with the server's own
+  (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) before pressing
+  *Trust this key*.
+- **Google Drive, OneDrive, Dropbox** sign in without a public redirect: the
+  sign-in link ends on an address that does not load; paste that address (or
+  the output of `rclone authorize`) back into the panel. Register your own
+  OAuth client ID and secret for these providers; the built-in ones are
+  rclone's shared, rate-limited clients. Refreshed tokens are saved
+  automatically. Drive defaults to the `drive.file` scope (only files this
+  panel created).
+- **Encryption** (optional, [age](https://age-encryption.org)): public-key
+  recipients (`age1...`, post-quantum `age1pq1...`, `ssh-ed25519`, `ssh-rsa`)
+  or a passphrase, not both. With recipients, keep the private key off the
+  panel host; you paste it only to restore. A passphrase is stored on the
+  panel so scheduled runs can use it.
+- **Failure notification:** a generic JSON webhook or a Discord webhook per
+  schedule. Webhooks must be HTTPS to a public address unless
+  `TEPLOY_ARCADE_ALLOW_PRIVATE_WEBHOOKS=1`.
+- **Restore** (admin): a server's Backups page lists its copies on each
+  destination. Restoring downloads (and decrypts) into a private temporary
+  file and then runs the same restore transaction as a local backup, so the
+  server must be stopped and a failed restore rolls back.
+- **Credentials** live in `backup-secrets.json` (0600) in the data directory.
+  They are write-only through the API and UI and never logged. They are not
+  encrypted at rest: the panel has no key store, and a key kept beside them
+  would not protect them. Protect the data directory (and its own backups)
+  accordingly; prefer scoped, revocable credentials (an S3 key limited to one
+  bucket, an app password, a Drive `drive.file` token).
+- **MCP:** tokens can be issued `backup.read` (list schedules and
+  destinations, no secrets) and `backup.run` (run a schedule now). A token
+  sees a schedule only if every server it covers is in the token's scope.
+  There is no delete, restore or credential access over MCP.
+
+## Upgrading from v0.31.0
+
+Take a copy of the data directory, stop the panel, replace the binary (or
+image), start it. Nothing needs migrating by hand and no data is dropped:
+
+- `servers.json`, `users.json`, `audit.json`, `tasks.json`, `templates/`,
+  `servers/` and `backups/<server>/*.tar.gz` (+ `.note`) load as they are;
+  existing tasks keep their behaviour (host-local clock, daily or once).
+  A data directory written by the v0.31.0 binary is checked in as a test
+  fixture (`internal/arcade/testdata/upgrade-v0.31.0`) and loaded, listed and
+  restored from by the test suite.
+- Off-site backups add `backup-destinations.json`, `backup-secrets.json`,
+  `backup-schedules.json` and a `backup-dest/` state folder, created only when
+  first used. Rolling back to v0.31.0 ignores them.
+- Changes inherited from `main` since v0.31.0 (not specific to off-site
+  backups) that an operator will notice:
+  - **MCP tokens issued by v0.31.0 stop authenticating.** They predate
+    token-hash and scope upgrades; the panel logs
+    `stored token(s) predate the token-hash upgrade` at boot. Revoke and
+    reissue them in Settings, choosing their servers and actions.
+  - The legacy `audit.json` is copied into the rotated `audit-log/` store on
+    first start; the original file is left in place.
+  - `servers.json` is re-saved in the current format as servers change state;
+    every v0.31.0 field is still read.
+  - Read the rest of this file's sections on session policy, plugin mirrors
+    and async operations for behaviour that changed since v0.31.0.
+- Existing scheduled `!backup` tasks keep working. To move one to an off-site
+  schedule, create the schedule first, then disable the task.
+
 ## Candidate acceptance and deployment gates
 
 Build and test the exact revision before copying the binary. Run `make build`, `make vet`, `make test`, `make race`, the frontend syntax check, and the pinned govulncheck command in README.md. CI also builds and scans its exact candidate image and checks the embedded frontend/CLI/setup gate. A release workflow publishes only after the reusable verification workflow passes, and stable tags alone move `latest`.
