@@ -3,6 +3,7 @@ package arcade
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -609,5 +610,41 @@ func TestEditingAScheduleKeepsAPendingOccurrence(t *testing.T) {
 	latest, _, _ := changed.Latest(time.Now())
 	if s.Pending != "" || s.Claimed != latest {
 		t.Fatalf("a changed rule did not rebase: pending %q claimed %q", s.Pending, s.Claimed)
+	}
+}
+
+// The browse listing is capped, and the cap keeps the NEWEST copies across
+// every schedule folder: it used to stop each folder's loop at the cap but
+// carry on through the next folder, and cut by listing order, not by age.
+func TestRemoteListingCapKeepsTheNewestAcrossSchedules(t *testing.T) {
+	_, mgr := newTestAgent(t)
+	s := mgr.List()[0]
+	d, root := newLocalDestination(t, mgr, "many", DestinationInput{})
+	write := func(sched string, day, n int) {
+		dir := filepath.Join(root, s.ID, sched)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < n; i++ {
+			name := fmt.Sprintf("2026%04d-%06d-000-%s.tar.gz", day, i, s.ID)
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write("a-old", 101, 1500)   // January: older, listed first
+	write("bnewer", 1201, 1500) // December: newer
+	write("c-more", 601, 100)   // a third folder past the cap
+	list, err := mgr.ListRemoteBackups(context.Background(), s, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != maxRemoteListing {
+		t.Fatalf("listing returned %d copies, cap is %d", len(list), maxRemoteListing)
+	}
+	for _, b := range list[:1500] {
+		if b.Schedule != "bnewer" {
+			t.Fatalf("an older copy displaced a newer one: %+v", b)
+		}
 	}
 }

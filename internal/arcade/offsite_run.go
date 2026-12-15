@@ -669,12 +669,14 @@ func (m *Manager) ListRemoteBackups(ctx context.Context, s *Server, destID strin
 			}
 			out = append(out, RemoteBackup{Object: o.Name, BackupID: id, Schedule: sched, ScheduleName: names[sched],
 				Size: o.Size, Modified: o.ModTime, Encrypted: o.Encrypted})
-			if len(out) >= maxRemoteListing {
-				break
-			}
 		}
 	}
+	// Newest first, then capped: the cap must drop the oldest copies, not
+	// whatever the last folder listed happened to hold.
 	sort.Slice(out, func(i, j int) bool { return out[i].BackupID > out[j].BackupID })
+	if len(out) > maxRemoteListing {
+		out = out[:maxRemoteListing]
+	}
 	return out, nil
 }
 
