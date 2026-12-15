@@ -235,7 +235,7 @@ function scheduleDialog(overview, sched, onSaved) {
         <input class="inp mono" id="sTz" list="sTzList" value="${esc(rec.tz || '')}" placeholder="${esc(overview.host_zone)} (host)" style="width:240px">
         <datalist id="sTzList">${zones.map((z) => `<option value="${esc(z)}">`).join('')}</datalist>
       </div>`, 'Wall-clock time in that zone. Daylight-saving changes never run a schedule twice or skip it.') +
-    offsiteField('Servers', `<div id="sServers">${servers.map(([id, name]) => `<label class="cbx ${chosen.has(id) ? 'is-on' : 'is-off'}" data-srv="${esc(id)}" style="margin-bottom:4px"><span class="box"><i class="ico ico-check"></i></span> ${esc(name)}</label>`).join('') || '<span class="muted">No servers.</span>'}</div>`) +
+    offsiteField('Servers', `<div id="sServers">${servers.map(([id, name]) => `<label class="cbx ${chosen.has(id) ? 'is-on' : 'is-off'}" data-srv="${esc(id)}" style="display:inline-flex;margin:0 16px 6px 0"><span class="box"><i class="ico ico-check"></i></span> ${esc(name)}</label>`).join('') || '<span class="muted">No servers.</span>'}</div>`) +
     offsiteField('Destinations and retention', `<div id="sTargets">${overview.destinations.map((d) => `
         <div class="row-flex" style="margin-bottom:4px">
           <label class="cbx ${targets.has(d.id) ? 'is-on' : 'is-off'}" data-dst="${esc(d.id)}" style="width:260px"><span class="box"><i class="ico ico-check"></i></span> ${esc(d.name)} <span class="muted">${esc(d.kind_label)}</span></label>
