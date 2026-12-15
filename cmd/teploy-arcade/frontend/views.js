@@ -332,6 +332,7 @@ async function viewBackups(id) {
   });
 
   load();
+  window.extraViews.mountOffsitePanel(root, id);
   return root;
 }
 
@@ -518,7 +519,7 @@ async function viewAdmin() {
           </select><span class="muted">Select existing servers; future servers are excluded.</span>
         </div>
         <div class="row"><span class="k">Allowed actions</span>
-          ${['server.read','host.read','server.start','server.stop','server.restart','server.backup'].map(action => `<label><input type="checkbox" data-mcp-action="${action}" ${action === 'server.read' ? 'checked' : ''}> ${action}</label>`).join('')}
+          ${['server.read','host.read','server.start','server.stop','server.restart','server.backup','backup.read','backup.run'].map(action => `<label><input type="checkbox" data-mcp-action="${action}" ${action === 'server.read' ? 'checked' : ''}> ${action}</label>`).join('')}
         </div>
         <div class="row" id="mtOut" hidden></div>
       `}

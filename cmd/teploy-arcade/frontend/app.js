@@ -1751,6 +1751,7 @@ async function router(force) {
     case 'scheduler': el = await window.extraViews.viewScheduler(next.id); break;
     case 'plugins': el = await window.extraViews.viewPlugins(next.id); break;
     case 'import': el = await window.extraViews.viewImport(); break;
+    case 'offsite': el = await window.extraViews.viewOffsite(); break;
     case 'dashboard':
       el = next.id ? await window.extraViews.viewServerDashboard(next.id) : viewDashboard();
       if (!next.id) wireDashboardActions(el);
