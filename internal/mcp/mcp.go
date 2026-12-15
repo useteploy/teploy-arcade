@@ -56,6 +56,12 @@ type Backend interface {
 	ListBackups(id string) (string, error)
 	CreateBackup(id, note string) (string, error)
 	HostStatus() (string, error)
+	// Off-site backups: read-only listings and "run this schedule now". No
+	// destination or schedule edits, no deletion, no restore and never a
+	// credential.
+	ListBackupDestinations() (string, error)
+	ListBackupSchedules() (string, error)
+	RunBackupSchedule(id string) (string, error)
 }
 
 // TokenChecker validates a bearer token. Supplied by the server so token

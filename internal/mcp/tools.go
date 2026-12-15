@@ -67,6 +67,21 @@ func toolSpecs() []map[string]any {
 			}, "id"),
 		},
 		{
+			"name":        "arcade_list_backup_destinations",
+			"description": "List the off-site backup destinations the token's backup schedules copy to: name, type and whether copies are encrypted. Never includes settings or credentials.",
+			"inputSchema": obj(map[string]any{}),
+		},
+		{
+			"name":        "arcade_list_backup_schedules",
+			"description": "List backup schedules covering servers in this token's scope, with each server's last success, last failure and reason, sizes and the next run.",
+			"inputSchema": obj(map[string]any{}),
+		},
+		{
+			"name":        "arcade_run_backup_schedule",
+			"description": "Start a backup schedule now: back up each of its servers and copy the archives to its destinations. Returns immediately; read progress with arcade_list_backup_schedules.",
+			"inputSchema": obj(map[string]any{"id": str("Schedule id")}, "id"),
+		},
+		{
 			"name":        "arcade_host_status",
 			"description": "Host-level view: CPU and memory allocated versus available, how many servers are running, whether Docker is reachable.",
 			"inputSchema": obj(map[string]any{}),
@@ -77,6 +92,7 @@ func toolSpecs() []map[string]any {
 func (h *Handler) call(name string, raw json.RawMessage) (string, error) {
 	allowed := map[string][]string{
 		"arcade_list_servers": {}, "arcade_get_server": {"id"}, "arcade_console_tail": {"id", "lines"}, "arcade_lifecycle": {"id", "action"}, "arcade_list_backups": {"id"}, "arcade_create_backup": {"id", "note"}, "arcade_host_status": {},
+		"arcade_list_backup_destinations": {}, "arcade_list_backup_schedules": {}, "arcade_run_backup_schedule": {"id"},
 	}
 	keys, known := allowed[name]
 	if !known {
@@ -175,6 +191,19 @@ func (h *Handler) call(name string, raw json.RawMessage) (string, error) {
 
 	case "arcade_host_status":
 		return h.Backend.HostStatus()
+
+	case "arcade_list_backup_destinations":
+		return h.Backend.ListBackupDestinations()
+
+	case "arcade_list_backup_schedules":
+		return h.Backend.ListBackupSchedules()
+
+	case "arcade_run_backup_schedule":
+		if err := needID(); err != nil {
+			return "", err
+		}
+		h.logf("mcp: run backup schedule %s", args.ID)
+		return h.Backend.RunBackupSchedule(args.ID)
 	}
 
 	return "", fmt.Errorf("unknown tool %q", name)

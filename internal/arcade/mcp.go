@@ -394,6 +394,83 @@ func (b mcpBackend) CreateBackup(id, note string) (string, error) {
 	return fmt.Sprintf("Backup %s created (%s).", bk.ID, humanSize(bk.Size)), nil
 }
 
+// visibleSchedules are the schedules every one of whose servers is inside
+// the token's scope. A schedule reaching even one server outside it is
+// invisible and cannot be run: running it would back up that server too.
+func (b mcpBackend) visibleSchedules(action string) ([]*BackupSchedule, error) {
+	if err := b.permit("", action); err != nil {
+		return nil, err
+	}
+	var out []*BackupSchedule
+	for _, s := range b.m.offsite.listSchedules() {
+		ok := len(s.Servers) > 0
+		for _, id := range s.Servers {
+			if b.permit(id, action) != nil {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (b mcpBackend) ListBackupSchedules() (string, error) {
+	schedules, err := b.visibleSchedules("backup.read")
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	out := []map[string]any{}
+	for _, s := range schedules {
+		v := b.m.offsite.scheduleView(s, now)
+		delete(v, "notify_set")
+		delete(v, "notify_kind")
+		out = append(out, v)
+	}
+	return b.js(out)
+}
+
+func (b mcpBackend) ListBackupDestinations() (string, error) {
+	schedules, err := b.visibleSchedules("backup.read")
+	if err != nil {
+		return "", err
+	}
+	used := map[string]bool{}
+	for _, s := range schedules {
+		for _, t := range s.Targets {
+			used[t.Destination] = true
+		}
+	}
+	out := []map[string]any{}
+	for _, d := range b.m.offsite.listDestinations() {
+		if b.scope == nil || used[d.ID] {
+			v := destinationSummary(d)
+			delete(v, "last_test_err")
+			out = append(out, v)
+		}
+	}
+	return b.js(out)
+}
+
+func (b mcpBackend) RunBackupSchedule(id string) (string, error) {
+	schedules, err := b.visibleSchedules("backup.run")
+	if err != nil {
+		return "", err
+	}
+	for _, s := range schedules {
+		if s.ID == id {
+			if err := b.m.RunScheduleNow(id, "mcp"); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Backup schedule %q started. Read its status with arcade_list_backup_schedules.", s.Name), nil
+		}
+	}
+	return "", fmt.Errorf("no backup schedule %q within this token's scope - call arcade_list_backup_schedules first", id)
+}
+
 func (b mcpBackend) HostStatus() (string, error) {
 	if err := b.permit("", "host.read"); err != nil {
 		return "", err
@@ -469,7 +546,7 @@ func (a *API) mcpRoutes(mux *http.ServeMux) {
 	}))
 }
 
-var mcpActions = map[string]bool{"server.read": true, "server.start": true, "server.stop": true, "server.restart": true, "server.backup": true, "host.read": true}
+var mcpActions = map[string]bool{"server.read": true, "server.start": true, "server.stop": true, "server.restart": true, "server.backup": true, "host.read": true, "backup.read": true, "backup.run": true}
 
 func validateMCPScope(ids, actions []string) error {
 	if len(ids) > 1024 || len(actions) == 0 || len(actions) > len(mcpActions) {
@@ -484,7 +561,7 @@ func validateMCPScope(ids, actions []string) error {
 	}
 	needsServers := false
 	for _, action := range actions {
-		if strings.HasPrefix(action, "server.") {
+		if strings.HasPrefix(action, "server.") || strings.HasPrefix(action, "backup.") {
 			needsServers = true
 		}
 	}
