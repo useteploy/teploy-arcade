@@ -753,15 +753,16 @@ func (m *Manager) RestoreFromDestination(s *Server, destID, object, identity, pa
 	return m.restoreArchive(s, actor, "off-site "+d.Name+": "+object, func() (string, error) { return tmpPath, nil })
 }
 
-// downloadArchive holds the capacity lease for the download only; it is
-// released before the restore takes the server's gate and its own lease
-// (fsMu -> capacity is the only legal order).
+// downloadArchive streams one off-site copy into a private temporary file in
+// dir. It deliberately holds NO capacity lease: the lease is per filesystem,
+// and a backup of any other server on this disk takes that server's fsMu
+// before waiting for it, so a download held under it for hours at network
+// speed hung the other server's start, stop and file edits behind it.
+// Instead the download is admitted against free space up front and then
+// yields: it stops as soon as the disk can no longer hold the rest of it
+// plus the reserve, so concurrent local work (which holds the lease) wins.
+// The restore that follows takes fsMu and then its own lease, as always.
 func (m *Manager) downloadArchive(ctx context.Context, r *backupdest.Remote, object, dir string, ids []backupdest.Identity) (string, error) {
-	release, err := acquireCapacity(ctx, dir)
-	if err != nil {
-		return "", err
-	}
-	defer release()
 	objs, _, err := r.List(ctx, path.Dir(object))
 	if err != nil {
 		return "", err
@@ -784,7 +785,8 @@ func (m *Manager) downloadArchive(ctx context.Context, r *backupdest.Remote, obj
 		return "", err
 	}
 	name := f.Name()
-	if _, err := r.Download(ctx, object, f, ids); err != nil {
+	w := &reserveWriter{w: f, dir: dir, remaining: size}
+	if _, err := r.Download(ctx, object, w, ids); err != nil {
 		f.Close()
 		return name, err
 	}
@@ -793,4 +795,30 @@ func (m *Manager) downloadArchive(ctx context.Context, r *backupdest.Remote, obj
 		return name, err
 	}
 	return name, f.Close()
+}
+
+// reserveWriter re-checks free space every reserveCheckEvery bytes and
+// fails the write once the disk cannot hold the rest of the download plus
+// the reserve margin - the streaming equivalent of the per-entry checks
+// extraction makes.
+type reserveWriter struct {
+	w         io.Writer
+	dir       string
+	remaining int64
+	since     int64
+}
+
+const reserveCheckEvery = 32 << 20
+
+func (rw *reserveWriter) Write(p []byte) (int, error) {
+	if rw.since >= reserveCheckEvery {
+		rw.since = 0
+		if free, err := diskFree(rw.dir); err == nil && free < max(rw.remaining, 0)+importFreeMargin {
+			return 0, fmt.Errorf("the panel's disk is filling up (%s free); the download stopped to keep the reserve for running servers", humanSize(free))
+		}
+	}
+	n, err := rw.w.Write(p)
+	rw.since += int64(n)
+	rw.remaining -= int64(n)
+	return n, err
 }

@@ -413,11 +413,15 @@ Invariants kept, and how:
   upload reads a descriptor opened at publish time, outside fsMu, so local
   retention cannot remove the file under it and file edits are not blocked
   for an hours-long transfer.
-- Restore from a destination downloads under a capacity lease that is
-  released before `restoreArchive` takes fsMu and its own lease (fsMu ->
-  capacity stays the only order), then runs the existing journaled restore
-  (stopped-state gate, rollback). The download is never published under
-  `backups/`, so local retention cannot race it.
+- Restore from a destination downloads WITHOUT the capacity lease, then
+  `restoreArchive` takes fsMu and its own lease (fsMu -> capacity stays the
+  only order) and runs the existing journaled restore (stopped-state gate,
+  rollback). The lease is per filesystem and a backup of any server takes
+  that server's fsMu before waiting for it, so a lease held across an
+  hours-long network download hung other servers' start/stop/file edits
+  (fixed in review). The download is admitted against free space and
+  re-checks it every 32 MiB, stopping before it eats the reserve. It is
+  never published under `backups/`, so local retention cannot race it.
 - offsite.mu may take the registry read lock, never the reverse; nothing
   taking fsMu/editMu/scheduler locks is called under it.
 - Off-site state uses the private atomic writer (0600) and is created only on
