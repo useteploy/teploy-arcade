@@ -795,6 +795,34 @@ button { font: inherit; color: inherit; }
 .cbx .box .ico { width: 13px; height: 13px; }
 .cbx.is-off { color: var(--t-1); }
 
+/* On/off switch (task and backup-schedule rows). It had no style at all, so
+   it rendered as an empty zero-size span: invisible and unclickable. */
+.tgl {
+  flex: none;
+  position: relative;
+  display: inline-block;
+  width: 30px;
+  height: 17px;
+  border-radius: 9px;
+  background: #4a4d50;
+  cursor: pointer;
+  transition: background .15s;
+}
+.tgl::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #d9dcde;
+  transition: transform .15s;
+}
+.tgl.is-on { background: var(--lime); }
+.tgl.is-on::after { transform: translateX(13px); background: #1c1f12; }
+.tgl:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+
 /* ======================================================== PlayersAside */
 
 .split { flex: 1; display: flex; min-height: 0; }

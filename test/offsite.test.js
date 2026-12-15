@@ -76,5 +76,12 @@ check('a failed Test (and the SFTP key to pin) survives the reload that follows 
   assert(/showTestResult\(out, d, url, testResults\.get\(d\.id\)\)/.test(src), 'rendered on every re-render');
 });
 
+check('the schedule/task on-off switch has a style (it rendered as an invisible empty span)', () => {
+  const css = fs.readFileSync(path.join(dir, 'styles.css'), 'utf8');
+  assert(/\.tgl \{[^}]*width: \d+px[^}]*height: \d+px/.test(css), '.tgl has a size');
+  assert(/\.tgl\.is-on \{/.test(css), '.tgl.is-on is distinguishable');
+  assert(/class="tgl /.test(src), 'the schedule row uses it');
+});
+
 if (failed) { console.error(`${failed} offsite check(s) failed`); process.exit(1); }
 console.log('offsite: all checks passed');
