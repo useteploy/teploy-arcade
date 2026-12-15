@@ -486,6 +486,9 @@ func (sc *Scheduler) dispatchDue(now time.Time) {
 		default:
 		}
 	}
+	// Backup schedules (calendar recurrences, see recurrence.go) share the
+	// tick and the run slots; legacy tasks above are untouched by them.
+	sc.dispatchBackupSchedules(now)
 }
 
 // Run executes a task now. Also used by the "Run now" button, which is the only

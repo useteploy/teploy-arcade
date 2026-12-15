@@ -50,6 +50,7 @@ type Manager struct {
 	auth    *Auth
 	mcp     *mcpTokens
 	sched   *Scheduler
+	offsite *offsiteStore
 
 	// Ports claimed by an import that has not registered its server yet. A
 	// copy import runs for minutes on a background goroutine, so without a
@@ -114,6 +115,7 @@ func NewManager(dataDir string, hub *Hub) *Manager {
 	m.reservedByWho = map[string]*portLease{}
 	m.dirSizes = map[string]int64{}
 	m.sched = newScheduler(dataDir, m)
+	m.offsite = newOffsiteStore(dataDir)
 	m.sim = &simRunner{mgr: m}
 	m.docker = &dockerRunner{mgr: m}
 	return m
@@ -1221,6 +1223,9 @@ func (m *Manager) DeleteIntent(id string, deleteData, deleteBackups bool) error 
 	// server that no longer exists.
 	if n := m.sched.DropServer(id); n > 0 {
 		log.Printf("%s: removed %d scheduled task(s) along with the server", id, n)
+	}
+	if n := m.offsite.dropServer(id); n > 0 {
+		log.Printf("%s: removed from %d backup schedule(s) along with the server", id, n)
 	}
 	// Cleanup failures are reported, not discarded: "deleted" used to be
 	// returned while the world directory, the backups, or the persisted entry

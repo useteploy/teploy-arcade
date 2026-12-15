@@ -212,10 +212,23 @@ func (m *Manager) quiesceForBackup(s *Server) (func() error, error) {
 }
 
 // CreateBackup runs the full quiesce -> archive -> resume cycle.
-func (m *Manager) CreateBackup(s *Server, note, actor string) (b *Backup, retErr error) {
+func (m *Manager) CreateBackup(s *Server, note, actor string) (*Backup, error) {
+	b, _, err := m.createBackup(s, note, actor, false)
+	return b, err
+}
+
+// createBackup is CreateBackup, optionally returning the published archive
+// already open. A scheduled off-site copy reads the archive after the
+// server's filesystem gate is released (uploads take hours; file edits must
+// not wait on a network), and opening it here - before local retention runs
+// and while no other backup of this server can start - means a concurrent
+// prune or delete can unlink the name but never the bytes being uploaded.
+// The caller closes the file. A nil file with a nil error cannot happen when
+// open is true: failing to reopen a just-written archive is an error.
+func (m *Manager) createBackup(s *Server, note, actor string, open bool) (b *Backup, archive *os.File, retErr error) {
 	workDone, err := m.beginWork()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer workDone()
 	// The whole archive window is exclusive on the server's filesystem gate:
@@ -227,24 +240,24 @@ func (m *Manager) CreateBackup(s *Server, note, actor string) (b *Backup, retErr
 	defer s.fsMu.Unlock()
 
 	if err := m.requireRegistered(s); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !m.lockBackup(s.ID) {
-		return nil, fmt.Errorf("a backup is already running for this server")
+		return nil, nil, fmt.Errorf("a backup is already running for this server")
 	}
 	defer m.unlockBackup(s.ID)
 
 	src, err := m.ensureServerDir(s)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dir := m.backupDir(s.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	release, err := acquireCapacity(m.ctx, dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer release()
 
@@ -265,7 +278,7 @@ func (m *Manager) CreateBackup(s *Server, note, actor string) (b *Backup, retErr
 	// fleet.
 	if size, _, _ := measureTree(src); size > 0 {
 		if free, err := diskFree(m.dataDir); err == nil && free < size+importFreeMargin {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"backing up %s could need up to %s and only %s is free on the panel's disk; "+
 					"delete an old backup or raise retention first",
 				s.Name, humanSize(size+importFreeMargin), humanSize(free))
@@ -281,7 +294,7 @@ func (m *Manager) CreateBackup(s *Server, note, actor string) (b *Backup, retErr
 		if wasRunning {
 			m.panelLine(s, "error", "Backup aborted: "+err.Error())
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	// Resume saves no matter how the archive goes - a server left with
 	// save-off is a far worse outcome than a failed backup. But a resume that
@@ -321,12 +334,12 @@ func (m *Manager) CreateBackup(s *Server, note, actor string) (b *Backup, retErr
 			break
 		}
 		if attempt == 4 {
-			return nil, fmt.Errorf("could not find a free name for the backup archive")
+			return nil, nil, fmt.Errorf("could not find a free name for the backup archive")
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
 	if err != nil {
-		return nil, friendlyFSError(err, "the backup archive")
+		return nil, nil, friendlyFSError(err, "the backup archive")
 	}
 	if note != "" {
 		// Atomic and checked: the returned Backup and the UI both report this
@@ -341,10 +354,17 @@ func (m *Manager) CreateBackup(s *Server, note, actor string) (b *Backup, retErr
 	m.audit(actor, "backup.create", s.ID, fmt.Sprintf("%s (%s)", id, humanSize(size)))
 	m.broadcastEvent("backup.created", s.ID)
 
+	if open {
+		archive, err = os.Open(dst)
+		if err != nil {
+			err = fmt.Errorf("the backup %s was created but could not be reopened for its off-site copy: %w", id, err)
+		}
+	}
+
 	m.pruneBackups(s, actor)
 
 	return &Backup{ID: id, Server: s.ID, Name: id + ".tar.gz", Size: size,
-		Created: time.Now().Unix(), Note: note}, nil
+		Created: time.Now().Unix(), Note: note}, archive, err
 }
 
 // pruneBackups enforces this server's retention, newest kept.
@@ -419,6 +439,26 @@ func (m *Manager) SetBackupKeep(s *Server, keep int, actor string) error {
 // server must be stopped: restoring under a running game would have the process
 // writing into a tree being replaced beneath it.
 func (m *Manager) RestoreBackup(s *Server, backupID, actor string) error {
+	return m.restoreArchive(s, actor, backupID, func() (string, error) {
+		// A strict charset, not the old "reject separators unless it starts
+		// with 20" rule - which exempted every real id from the check it was
+		// performing, so `20/../../etc/passwd` passed it and only
+		// filepath.Base below made the path safe. Defence should not be
+		// accidental.
+		if !validBackupID(backupID) {
+			return "", fmt.Errorf("bad backup id %q", backupID)
+		}
+		return filepath.Join(m.backupDir(s.ID), filepath.Base(backupID)+".tar.gz"), nil
+	})
+}
+
+// restoreArchive is the one restore transaction. resolve names the archive
+// and runs only once every admission check has passed under the gate, so a
+// restore from a local backup and one from an off-site copy (downloaded and
+// decrypted to a private temporary file first) share every safety property:
+// stopped-state and container checks under fsMu, the backup lock, the
+// capacity lease, staging on the target filesystem, the journal and rollback.
+func (m *Manager) restoreArchive(s *Server, actor, auditDetail string, resolve func() (string, error)) error {
 	workDone, err := m.beginWork()
 	if err != nil {
 		return err
@@ -446,14 +486,10 @@ func (m *Manager) RestoreBackup(s *Server, backupID, actor string) error {
 	}
 	defer m.unlockBackup(s.ID)
 
-	// A strict charset, not the old "reject separators unless it starts with
-	// 20" rule - which exempted every real id from the check it was performing,
-	// so `20/../../etc/passwd` passed it and only filepath.Base below made the
-	// path safe. Defence should not be accidental.
-	if !validBackupID(backupID) {
-		return fmt.Errorf("bad backup id %q", backupID)
+	archive, err := resolve()
+	if err != nil {
+		return err
 	}
-	archive := filepath.Join(m.backupDir(s.ID), filepath.Base(backupID)+".tar.gz")
 	st, err := os.Stat(archive)
 	if err != nil {
 		return fmt.Errorf("no such backup")
@@ -686,7 +722,7 @@ func (m *Manager) RestoreBackup(s *Server, backupID, actor string) error {
 		return fmt.Errorf("restored world is installed but its commit could not be durably recorded: %w", err)
 	}
 
-	m.audit(actor, "backup.restore", s.ID, backupID)
+	m.audit(actor, "backup.restore", s.ID, auditDetail)
 	m.broadcastEvent("backup.restored", s.ID)
 	return nil
 }

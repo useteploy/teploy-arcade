@@ -51,6 +51,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	a.RoutesPlugins(mux)
 	a.RoutesImport(mux)
 	a.RoutesExt(mux)
+	a.RoutesOffsite(mux)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

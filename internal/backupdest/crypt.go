@@ -25,6 +25,9 @@ type Encryption struct {
 	Passphrase string
 }
 
+// Identity is a decryption key; an alias so callers need not import age.
+type Identity = age.Identity
+
 // EncryptedSuffix marks an encrypted object.
 const EncryptedSuffix = ".age"
 
