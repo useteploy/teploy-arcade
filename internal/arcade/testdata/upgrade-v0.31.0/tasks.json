@@ -1,0 +1,26 @@
+[
+  {
+    "id": "t398801",
+    "server_id": "s397801",
+    "name": "Nightly backup",
+    "commands": "say backing up; !backup nightly",
+    "time": "04:00",
+    "repeat": true,
+    "enabled": true,
+    "last_run": 0,
+    "last_err": "",
+    "runs": 0
+  },
+  {
+    "id": "t398802",
+    "server_id": "s397801",
+    "name": "One-shot restart",
+    "commands": "!restart",
+    "time": "05:30:15",
+    "repeat": false,
+    "enabled": true,
+    "last_run": 0,
+    "last_err": "",
+    "runs": 0
+  }
+]

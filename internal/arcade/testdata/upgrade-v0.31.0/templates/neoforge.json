@@ -1,0 +1,21 @@
+{
+  "slug": "neoforge",
+  "name": "NeoForge",
+  "game": "minecraft-java",
+  "group": "Minecraft",
+  "mark": "forge",
+  "description": "The modloader most packs built for 1.20.2 and later use. Forge's successor, not a variant of it.",
+  "recommended": false,
+  "maturity": "stable",
+  "image": "itzg/minecraft-server",
+  "versions": [
+    "1.21.1",
+    "1.20.6",
+    "1.20.4"
+  ],
+  "memory_mb": 4096,
+  "cpu": 2,
+  "disk_gb": 15,
+  "max_players": 20,
+  "port_hint": 25565
+}

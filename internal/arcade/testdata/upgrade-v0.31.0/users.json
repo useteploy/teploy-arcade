@@ -1,0 +1,17 @@
+[
+  {
+    "name": "viewer1",
+    "role": "viewer",
+    "salt": "34ea29ae1501cfe9603f37bb1929e9c4",
+    "hash": "4b22d7dcf5e77ce831080c52f7b37f63bc826371587828e26167afbf086c89cc",
+    "created_at": 1797303989,
+    "must_change": true
+  },
+  {
+    "name": "admin",
+    "role": "admin",
+    "salt": "1f02712a8ad15887c75482b38ee22745",
+    "hash": "c4f3f669274a38860cafb5766241c6f9fafe70193025d9658dd55553205db65a",
+    "created_at": 1797303978
+  }
+]

@@ -1,0 +1,25 @@
+{
+  "slug": "rust",
+  "name": "Rust",
+  "game": "rust",
+  "group": "Other",
+  "mark": "rust",
+  "description": "Wipes on a schedule - the backup job matters here more than anywhere else.",
+  "recommended": false,
+  "maturity": "preview",
+  "image": "didstopia/rust-server",
+  "versions": [
+    "latest"
+  ],
+  "memory_mb": 8192,
+  "cpu": 4,
+  "disk_gb": 30,
+  "max_players": 100,
+  "port_hint": 28015,
+  "protocols": [
+    "udp",
+    "tcp"
+  ],
+  "port_span": 2,
+  "ready_log": "Server startup complete"
+}

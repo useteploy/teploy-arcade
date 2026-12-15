@@ -1,0 +1,58 @@
+[
+  {
+    "ts": 1797303988,
+    "actor": "admin",
+    "action": "auth.login",
+    "target": "",
+    "detail": "admin"
+  },
+  {
+    "ts": 1797303988,
+    "actor": "admin",
+    "action": "task.create",
+    "target": "s397801",
+    "detail": "Nightly backup @ 04:00"
+  },
+  {
+    "ts": 1797303988,
+    "actor": "admin",
+    "action": "task.create",
+    "target": "s397801",
+    "detail": "One-shot restart @ 05:30:15"
+  },
+  {
+    "ts": 1797303988,
+    "actor": "admin",
+    "action": "backup.create",
+    "target": "s397801",
+    "detail": "20261214-200628-316-s397801 (629 B)"
+  },
+  {
+    "ts": 1797303989,
+    "actor": "admin",
+    "action": "backup.create",
+    "target": "s397801",
+    "detail": "20261214-200629-533-s397801 (629 B)"
+  },
+  {
+    "ts": 1797303989,
+    "actor": "admin",
+    "action": "backup.retention",
+    "target": "s397801",
+    "detail": "keep=5"
+  },
+  {
+    "ts": 1797303989,
+    "actor": "admin",
+    "action": "user.create",
+    "target": "viewer1",
+    "detail": "viewer"
+  },
+  {
+    "ts": 1797303989,
+    "actor": "admin",
+    "action": "mcp.token_issue",
+    "target": "agent",
+    "detail": ""
+  }
+]

@@ -1,0 +1,33 @@
+{
+  "slug": "palworld",
+  "name": "Palworld",
+  "game": "palworld",
+  "group": "Other",
+  "mark": "vanilla",
+  "description": "Memory-hungry even when idle. Needs 16 GB to itself; the panel will refuse it on a smaller host.",
+  "recommended": false,
+  "maturity": "preview",
+  "image": "thijsvanloef/palworld-server-docker",
+  "versions": [
+    "latest"
+  ],
+  "memory_mb": 16384,
+  "cpu": 4,
+  "disk_gb": 30,
+  "max_players": 16,
+  "port_hint": 8211,
+  "protocols": [
+    "udp"
+  ],
+  "extra_ports": [
+    "27015/udp"
+  ],
+  "ready_log": "Setting breakpad minidump AppID",
+  "data_path": "/palworld",
+  "env": {
+    "PLAYERS": "${MAX_PLAYERS}",
+    "PORT": "${PORT}",
+    "SERVER_NAME": "${MOTD}"
+  },
+  "console": "none"
+}

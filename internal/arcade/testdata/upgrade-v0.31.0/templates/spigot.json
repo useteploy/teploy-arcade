@@ -1,0 +1,20 @@
+{
+  "slug": "spigot",
+  "name": "Spigot",
+  "game": "minecraft-java",
+  "group": "Minecraft",
+  "mark": "spigot",
+  "description": "Most used modded Minecraft server software based on CraftBukkit.",
+  "recommended": false,
+  "maturity": "stable",
+  "image": "itzg/minecraft-server",
+  "versions": [
+    "1.20.4",
+    "1.19.4"
+  ],
+  "memory_mb": 3072,
+  "cpu": 2,
+  "disk_gb": 10,
+  "max_players": 20,
+  "port_hint": 25565
+}

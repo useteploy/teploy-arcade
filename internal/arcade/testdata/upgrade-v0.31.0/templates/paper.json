@@ -1,0 +1,21 @@
+{
+  "slug": "paper",
+  "name": "Paper",
+  "game": "minecraft-java",
+  "group": "Minecraft",
+  "mark": "paper",
+  "description": "High performance fork of Spigot with many features and performance improvements.",
+  "recommended": true,
+  "maturity": "stable",
+  "image": "itzg/minecraft-server",
+  "versions": [
+    "1.20.4",
+    "1.20.1",
+    "1.19.4"
+  ],
+  "memory_mb": 4096,
+  "cpu": 2,
+  "disk_gb": 10,
+  "max_players": 20,
+  "port_hint": 25565
+}

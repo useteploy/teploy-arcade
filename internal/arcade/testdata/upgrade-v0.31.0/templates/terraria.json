@@ -1,0 +1,35 @@
+{
+  "slug": "terraria",
+  "name": "Terraria",
+  "game": "terraria",
+  "group": "Other",
+  "mark": "vanilla",
+  "description": "TShock server. Small worlds, small memory - the one that fits on a busy host.",
+  "recommended": false,
+  "maturity": "preview",
+  "image": "ryshe/terraria",
+  "versions": [
+    "latest"
+  ],
+  "memory_mb": 1024,
+  "cpu": 2,
+  "disk_gb": 5,
+  "max_players": 8,
+  "port_hint": 7777,
+  "ready_log": "Listening on port",
+  "data_path": "/root/.local/share/Terraria/Worlds",
+  "env": {
+    "WORLD_FILENAME": "world.wld"
+  },
+  "args": [
+    "-autocreate",
+    "2",
+    "-port",
+    "${PORT}",
+    "-maxplayers",
+    "${MAX_PLAYERS}",
+    "-worldname",
+    "${MOTD}"
+  ],
+  "console": "none"
+}

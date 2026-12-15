@@ -1,0 +1,36 @@
+{
+  "slug": "cs2",
+  "name": "Counter-Strike 2",
+  "game": "cs2",
+  "group": "Other",
+  "mark": "vanilla",
+  "description": "Light on memory, heavy on disk - the game itself is downloaded on first start, around 30 GB.",
+  "recommended": false,
+  "maturity": "preview",
+  "image": "joedwards32/cs2",
+  "versions": [
+    "latest"
+  ],
+  "memory_mb": 4096,
+  "cpu": 2,
+  "disk_gb": 40,
+  "max_players": 10,
+  "port_hint": 27015,
+  "protocols": [
+    "udp",
+    "tcp"
+  ],
+  "extra_ports": [
+    "27020/udp"
+  ],
+  "ready_log": "Connection to Steam servers successful",
+  "data_path": "/home/steam/cs2-dedicated",
+  "env": {
+    "CS2_MAXPLAYERS": "${MAX_PLAYERS}",
+    "CS2_PORT": "${PORT}",
+    "CS2_RCONPW": "",
+    "CS2_SERVERNAME": "${MOTD}",
+    "SRCDS_TOKEN": ""
+  },
+  "console": "none"
+}

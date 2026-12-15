@@ -1,0 +1,21 @@
+{
+  "slug": "vanilla",
+  "name": "Vanilla",
+  "game": "minecraft-java",
+  "group": "Minecraft",
+  "mark": "vanilla",
+  "description": "The basic Vanilla experience without plugins.",
+  "recommended": false,
+  "maturity": "stable",
+  "image": "itzg/minecraft-server",
+  "versions": [
+    "1.20.4",
+    "1.20.1",
+    "1.19.4"
+  ],
+  "memory_mb": 2048,
+  "cpu": 2,
+  "disk_gb": 10,
+  "max_players": 20,
+  "port_hint": 25565
+}

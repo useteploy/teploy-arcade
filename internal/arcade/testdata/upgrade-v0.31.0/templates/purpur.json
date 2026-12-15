@@ -1,0 +1,20 @@
+{
+  "slug": "purpur",
+  "name": "Purpur",
+  "game": "minecraft-java",
+  "group": "Minecraft",
+  "mark": "purpur",
+  "description": "Drop-in replacement for Paper servers designed for configurability and new, exciting gameplay features.",
+  "recommended": false,
+  "maturity": "stable",
+  "image": "itzg/minecraft-server",
+  "versions": [
+    "1.20.4",
+    "1.19.4"
+  ],
+  "memory_mb": 4096,
+  "cpu": 2,
+  "disk_gb": 10,
+  "max_players": 20,
+  "port_hint": 25565
+}

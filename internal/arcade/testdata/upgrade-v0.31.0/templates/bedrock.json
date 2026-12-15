@@ -1,0 +1,26 @@
+{
+  "slug": "bedrock",
+  "name": "Bedrock Edition",
+  "game": "minecraft-bedrock",
+  "group": "Minecraft",
+  "mark": "bedrock",
+  "description": "Multiplatform version of Minecraft from Mojang.",
+  "recommended": false,
+  "maturity": "preview",
+  "image": "itzg/minecraft-bedrock-server",
+  "versions": [
+    "LATEST"
+  ],
+  "memory_mb": 2048,
+  "cpu": 2,
+  "disk_gb": 10,
+  "max_players": 10,
+  "port_hint": 19132,
+  "protocols": [
+    "udp"
+  ],
+  "ready_log": "Server started.",
+  "env": {
+    "SERVER_PORT_V6": "${PORT_PLUS_1}"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "slug": "valheim",
+  "name": "Valheim",
+  "game": "valheim",
+  "group": "Other",
+  "mark": "valheim",
+  "description": "Dedicated server. Small player counts, heavy world saves.",
+  "recommended": false,
+  "maturity": "preview",
+  "image": "lloesche/valheim-server",
+  "versions": [
+    "latest"
+  ],
+  "memory_mb": 4096,
+  "cpu": 2,
+  "disk_gb": 15,
+  "max_players": 10,
+  "port_hint": 2456,
+  "protocols": [
+    "udp"
+  ],
+  "port_span": 3,
+  "ready_log": "Game server connected"
+}

@@ -1,0 +1,20 @@
+{
+  "slug": "fabric",
+  "name": "Fabric",
+  "game": "minecraft-java",
+  "group": "Minecraft",
+  "mark": "fabric",
+  "description": "Fabric is a lightweight, experimental modding toolchain for Minecraft.",
+  "recommended": false,
+  "maturity": "stable",
+  "image": "itzg/minecraft-server",
+  "versions": [
+    "1.20.4",
+    "1.20.1"
+  ],
+  "memory_mb": 4096,
+  "cpu": 2,
+  "disk_gb": 12,
+  "max_players": 20,
+  "port_hint": 25565
+}
