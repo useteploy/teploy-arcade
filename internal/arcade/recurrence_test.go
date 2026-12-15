@@ -193,3 +193,37 @@ func TestRecurrenceValidation(t *testing.T) {
 		}
 	}
 }
+
+// time.Date does not promise which side of a gap it lands on. For
+// America/New_York it answers before the gap; for Australia/Lord_Howe (a
+// 30-minute shift, 02:00 -> 02:30 on 2027-10-03) it answers AFTER it, and
+// walking forward from there ran a daily 02:15 at 02:46 instead of at the
+// first instant after the gap, 02:30.
+func TestRecurrenceGapIsFirstInstantAfterItWhicheverWayTimeDateLands(t *testing.T) {
+	cases := []struct {
+		zone, clock string
+		day         time.Time // a gap day, as a civil date
+		wantH       int
+		wantM       int
+	}{
+		{"Australia/Lord_Howe", "02:15", time.Date(2027, 10, 3, 0, 0, 0, 0, time.UTC), 2, 30},
+		{"America/New_York", "02:30", time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC), 3, 0},
+		{"America/Los_Angeles", "02:30:30", time.Date(2027, 3, 14, 0, 0, 0, 0, time.UTC), 3, 0},
+	}
+	for _, c := range cases {
+		loc := mustZone(t, c.zone)
+		r := Recurrence{Every: "daily", Time: c.clock, TZ: c.zone}
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		got := r.at(c.day.Year(), c.day.Month(), c.day.Day(), loc).In(loc)
+		if got.Day() != c.day.Day() || got.Hour() != c.wantH || got.Minute() != c.wantM || got.Second() != 0 {
+			t.Errorf("%s %s on its gap day ran at %v, want %02d:%02d", c.zone, c.clock, got, c.wantH, c.wantM)
+		}
+		// The instant just before it is still before the requested wall time.
+		before := got.Add(-time.Second).In(loc)
+		if bh, bm, _ := before.Clock(); bh*60+bm >= c.wantH*60+c.wantM && before.Day() == got.Day() {
+			t.Errorf("%s: %v is not the first instant after the gap", c.zone, got)
+		}
+	}
+}

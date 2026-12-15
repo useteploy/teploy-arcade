@@ -102,11 +102,13 @@ func (r Recurrence) matches(y int, m time.Month, d int, wd time.Weekday) bool {
 
 // at is the instant of the occurrence on a civil date.
 //
-// For a wall time inside a spring-forward gap, time.Date answers with an
-// instant BEFORE the gap (02:30 becomes 01:30 standard time), which would run
-// the job an hour early. The occurrence is moved to the first instant whose
-// wall clock has reached the requested time instead - 03:00 when the clocks
-// jump from 02:00 - which is what cron does with a skipped hour.
+// For a wall time inside a spring-forward gap, time.Date picks an instant on
+// one side of the gap or the other - which side is not specified and differs
+// by zone (02:30 New York becomes 01:30 standard time, before the gap; 02:15
+// Lord Howe becomes 02:45, after it). The occurrence is moved to the first
+// instant whose wall clock has reached the requested time instead - 03:00
+// when the clocks jump from 02:00 - which is what cron does with a skipped
+// hour. The walk starts well before the gap so either answer converges.
 func (r Recurrence) at(y int, m time.Month, d int, loc *time.Location) time.Time {
 	secs, _ := parseClock(r.Time)
 	h, mi, s := secs/3600, (secs%3600)/60, secs%60
@@ -115,8 +117,8 @@ func (r Recurrence) at(y int, m time.Month, d int, loc *time.Location) time.Time
 		return t
 	}
 	want := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Add(time.Duration(secs) * time.Second)
-	probe := t.Truncate(time.Minute)
-	for i := 0; i < 26*60; i++ {
+	probe := t.Add(-3 * time.Hour).Truncate(time.Minute)
+	for i := 0; i < 30*60; i++ {
 		probe = probe.Add(time.Minute)
 		ly, lm, ld := probe.In(loc).Date()
 		lh, lmi, ls := probe.In(loc).Clock()
