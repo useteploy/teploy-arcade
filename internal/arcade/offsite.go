@@ -857,7 +857,13 @@ func (m *Manager) UpdateSchedule(id string, in ScheduleInput, actor string) (*Ba
 	if in.Recurrence != nil {
 		r := *in.Recurrence
 		r.Weekdays = slices.Clone(in.Recurrence.Weekdays)
-		rebase = true
+		// The dialog sends the rule with every save; only a rule that
+		// actually changed rebases the calendar. Renaming a schedule must
+		// not drop an occurrence waiting for a run slot.
+		if err := r.Validate(); err != nil {
+			return nil, err
+		}
+		rebase = rebase || !sameRecurrence(r, s.Recurrence)
 		s.Recurrence = r
 	}
 	if in.Note != nil {
@@ -907,6 +913,12 @@ func (m *Manager) UpdateSchedule(id string, in ScheduleInput, actor string) (*Ba
 	}
 	m.audit(actor, "backup.schedule.update", s.ID, fmt.Sprintf("%s: %s", s.Name, s.Recurrence.Describe()))
 	return cloneSchedule(s), nil
+}
+
+// sameRecurrence compares two validated (normalised) rules.
+func sameRecurrence(a, b Recurrence) bool {
+	return a.Every == b.Every && a.Time == b.Time && a.MonthDay == b.MonthDay &&
+		strings.TrimSpace(a.TZ) == strings.TrimSpace(b.TZ) && slices.Equal(a.Weekdays, b.Weekdays)
 }
 
 func (m *Manager) DeleteSchedule(id, actor string) error {

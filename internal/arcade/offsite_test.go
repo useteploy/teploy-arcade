@@ -572,3 +572,42 @@ func TestSchedulerTickRunsAnOwedOccurrenceOnce(t *testing.T) {
 		t.Fatalf("local backup from the tick: %+v", list)
 	}
 }
+
+// The schedule dialog sends the recurrence with every save. Renaming a
+// schedule (or changing its note) while an occurrence waits for a run slot
+// must not drop that occurrence, nor re-claim the calendar; only a changed
+// rule rebases it.
+func TestEditingAScheduleKeepsAPendingOccurrence(t *testing.T) {
+	_, mgr := newTestAgent(t)
+	a := mgr.List()[0]
+	rec := Recurrence{Every: "weekly", Time: "06:00", Weekdays: []int{0}, TZ: "America/Los_Angeles"}
+	sched, err := mgr.CreateSchedule(ScheduleInput{Name: strp("weekly"), Servers: []string{a.ID}, Recurrence: &rec}, "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().AddDate(0, 0, -14).Format(civilLayout)
+	mgr.offsite.mutateSchedule(sched.ID, func(s *BackupSchedule) { s.Claimed = old })
+	owed, ok := sched.Recurrence.Due(time.Now(), old)
+	if !ok || !mgr.offsite.markPending(sched.ID, owed) {
+		t.Fatal("could not mark an occurrence pending")
+	}
+
+	same := Recurrence{Every: "weekly", Time: "06:00", Weekdays: []int{0, 0}, TZ: "America/Los_Angeles"}
+	if _, err := mgr.UpdateSchedule(sched.ID, ScheduleInput{Name: strp("weekly offsite"), Note: strp("n"), Recurrence: &same}, "tester"); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := mgr.offsite.schedule(sched.ID)
+	if s.Pending != owed || s.Claimed != old {
+		t.Fatalf("an edit that kept the rule dropped the owed run: pending %q claimed %q, want %q %q", s.Pending, s.Claimed, owed, old)
+	}
+
+	changed := Recurrence{Every: "weekly", Time: "07:00", Weekdays: []int{0}, TZ: "America/Los_Angeles"}
+	if _, err := mgr.UpdateSchedule(sched.ID, ScheduleInput{Recurrence: &changed}, "tester"); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = mgr.offsite.schedule(sched.ID)
+	latest, _, _ := changed.Latest(time.Now())
+	if s.Pending != "" || s.Claimed != latest {
+		t.Fatalf("a changed rule did not rebase: pending %q claimed %q", s.Pending, s.Claimed)
+	}
+}
