@@ -12,7 +12,7 @@ make build
 ./bin/teploy-arcade -data ./demo-data -no-auth
 ```
 
-Go 1.26 and Node 22 are used in CI. The frontend is plain JavaScript embedded in the binary, so it runs outside the source tree without a separate frontend build. Fresh state seeds demonstration servers and local templates; demonstrations use the simulator. Select Docker when creating a real server. Docker must be available to the panel process, with the data path visible at the same host path or translated by `-data-host`.
+Go 1.27.5 and Node 22 are used in CI (`go.mod` keeps a `go 1.26` floor). The frontend is plain JavaScript embedded in the binary, so it runs outside the source tree without a separate frontend build. Fresh state seeds demonstration servers and local templates; demonstrations use the simulator. Select Docker when creating a real server. Docker must be available to the panel process, with the data path visible at the same host path or translated by `-data-host`.
 
 The first run is locked until the administrator uses the bootstrap token printed in the process log, or provisions an administrator through the environment. `-no-auth` is limited to literal loopback addresses. Do not delete the state directory to repair a problem: it contains managed server trees, credentials, backups and panel configuration. See [DEPLOY.md](DEPLOY.md) for installation and recovery precautions.
 
@@ -64,7 +64,7 @@ make vet
 make test
 make race
 for script in cmd/teploy-arcade/frontend/*.js; do node --check "$script"; done
-go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 ```
 
 Tagged releases depend on CI, including race/frontend checks and a scanned candidate container. Actions and base images are pinned by immutable identifiers; GoReleaser is pinned and verifies dependency manifests without running `go mod tidy`. Dependabot proposes updates. Real game runtime, browser keyboard/session lifecycle, restore failure and deployed TLS acceptance must be exercised on the candidate before promotion; a passing source test is not proof of a deployed service.
