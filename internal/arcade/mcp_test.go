@@ -122,8 +122,9 @@ func TestMCPHandshakeAndTools(t *testing.T) {
 
 	list := rpc(t, srv, tok, "tools/list", nil)
 	tools := list["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 7 {
-		t.Fatalf("only %d tools registered", len(tools))
+	// 7 server tools plus the 3 backup-schedule tools (two listings, run now).
+	if len(tools) != 10 {
+		t.Fatalf("%d tools registered, want 10", len(tools))
 	}
 	// Every tool must be arcade_-prefixed: teploy-dash owns `teploy_`, and both
 	// servers can be attached to one client at the same time.
