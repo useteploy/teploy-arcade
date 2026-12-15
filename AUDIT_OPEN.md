@@ -473,3 +473,26 @@ Deferred / not verified here:
 - **OB-10** Not verified against a live Docker game server or a real 2.3 GB
   world; uploads stream with constant memory (no 2x disk), proven on small
   archives and by construction.
+- **OB-11** SFTP and WebDAV copies get the remote server's own file modes
+  (typically 0644 under the login's umask); only local/mounted folders are
+  made owner-only by the panel. Encrypt, or restrict the remote account's
+  folder, if other users share that server.
+- **OB-12** Restoring an encrypted copy asks for a key or passphrase in a
+  browser `prompt()`, which shows the text as typed. It is sent once and
+  never stored; leave it empty to use a passphrase stored with the
+  destination.
+
+Independent review and browser walkthrough (2026-12-14, before merge): fixed
+with regression tests - remote restore download held the per-disk capacity
+lease for the whole network transfer (other servers' start/stop/file edits
+hung behind a backup waiting on it); destination errors quoted
+pre-authenticated URLs (now redacted; query strings refused in WebDAV/S3
+URLs); local copies were world-readable; editing a schedule dropped a
+pending occurrence; DST gap time wrong in zones where time.Date normalises
+forward (Lord Howe); remote listing cap; and in the UI, Add destination
+broken for the default local type, the SFTP Trust this key button wiped by
+the reload after Test, and an invisible enable switch. Walkthrough: SFTP
+container (pin, test, weekly Sunday 06:00 America/Los_Angeles keep 2, run
+x3 with retention, browse, restore into a stopped simulator server) and an
+encrypted local folder (restore with the stored passphrase). Real
+Google/Microsoft/Dropbox OAuth and real S3/R2 remain unverified (OB-05/06).

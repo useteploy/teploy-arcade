@@ -271,7 +271,37 @@ The **Off-site backups** page holds backup schedules and destinations.
 ## Upgrading from v0.31.0
 
 Take a copy of the data directory, stop the panel, replace the binary (or
-image), start it. Nothing needs migrating by hand and no data is dropped:
+image), start it. Nothing needs migrating by hand and no data is dropped.
+In order:
+
+1. Build the candidate with Go 1.27.5 (`make build`, or the image, whose
+   build stage is pinned to it) from the exact revision you tested, and run
+   the gates in "Candidate acceptance" below on it.
+2. Stop the panel. Game containers keep running; nothing needs stopping.
+3. Copy the whole data directory (`cp -a /var/teploy-arcade
+   /var/teploy-arcade.v0.31.0`), including `users.json`, `mcp-tokens.json`,
+   `tasks.json`, `servers/` and `backups/`. This copy is the rollback.
+4. Replace the binary and start the panel. Check the log for
+   `stored token(s) predate the token-hash upgrade` and for any
+   `WARNING: ... was unreadable` line (a state file moved aside; stop and
+   restore from step 3 if one appears), then
+   `curl -fsS http://127.0.0.1:3457/api/health`.
+5. Sign in; confirm every server, its backups and its scheduled tasks are
+   listed and that a stopped server starts.
+6. Reissue MCP tokens in Settings (see below), choosing servers and actions;
+   add `backup.read` / `backup.run` only where wanted.
+7. Off-site backups (optional, nothing is created until used): add a
+   destination, run **Test** (for SFTP, compare and pin the key), create a
+   schedule, press **Run now** once and check its status, then **Browse
+   copies** on a server's Backups page. Restore only into a stopped,
+   disposable server the first time. If a `!backup` task covers the same
+   server, disable it once the schedule works (two backups of one server
+   at once make the second fail).
+8. Rollback: stop the panel, restore the copy from step 3, start v0.31.0.
+   It ignores the off-site files; copies already uploaded stay where they
+   are.
+
+What changes on disk and in behaviour:
 
 - `servers.json`, `users.json`, `audit.json`, `tasks.json`, `templates/`,
   `servers/` and `backups/<server>/*.tar.gz` (+ `.note`) load as they are;
