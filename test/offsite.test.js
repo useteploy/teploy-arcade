@@ -69,5 +69,12 @@ check('the destination dialog survives a kind with no settings (local)', () => {
   assert(/for \(const f of spec\.fields \|\| \[\]\)/.test(src));
 });
 
+check('a failed Test (and the SFTP key to pin) survives the reload that follows it', () => {
+  // The handler used to write the result into the row and then call load(),
+  // whose re-render wiped it - the Trust this key button with it.
+  assert(/testResults\.set\(d\.id, r\)/.test(src), 'result kept per destination');
+  assert(/showTestResult\(out, d, url, testResults\.get\(d\.id\)\)/.test(src), 'rendered on every re-render');
+});
+
 if (failed) { console.error(`${failed} offsite check(s) failed`); process.exit(1); }
 console.log('offsite: all checks passed');

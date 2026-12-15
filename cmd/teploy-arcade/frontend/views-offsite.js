@@ -329,6 +329,29 @@ async function viewOffsite() {
   </div></div>`);
 
   let overview = null, kinds = null, dests = [];
+  // The last failed Test per destination, shown until it passes or the key
+  // is pinned.
+  const testResults = new Map();
+  const showTestResult = (out, d, url, r) => {
+    out.innerHTML = '';
+    if (!r) return;
+    out.appendChild(h(`<div class="row" style="color:var(--offline);font-size:11.5px">${esc(r.error)}</div>`));
+    if (!r.host_key) return;
+    const pin = h(`<div class="row" style="font-size:11.5px">
+      <span>Server presents <b>${esc(r.host_key.type)}</b> key <span class="mono">${esc(r.host_key.fingerprint)}</span>.
+      Compare it with the server's own fingerprint (<span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub</span>) before trusting it.</span>
+      <button type="button" class="btn btn-sm" data-need="admin">Trust this key</button></div>`);
+    pin.querySelector('button').addEventListener('click', async () => {
+      try {
+        await api(url, { method: 'PATCH', body: JSON.stringify({ options: { ...d.options, known_hosts: r.host_key.known_hosts } }) });
+        testResults.delete(d.id);
+        toast('Host key pinned — run Test again');
+        load();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+    out.appendChild(pin);
+    applyRole(out);
+  };
   const load = async () => {
     try {
       overview = await api('/api/backup/overview');
@@ -424,29 +447,16 @@ async function viewOffsite() {
       const d = dests.find((x) => x.id === row.dataset.did);
       const url = `/api/backup/destinations/${encodeURIComponent(d.id)}`;
       const out = box.querySelector(`[data-out="${CSS.escape(d.id)}"]`);
+      showTestResult(out, d, url, testResults.get(d.id));
       row.querySelector('[data-test]').addEventListener('click', async (ev) => {
         const b = ev.currentTarget;
         b.disabled = true; b.textContent = 'Testing…';
         try {
           const r = await api(url + '/test', { method: 'POST', body: '{}' });
-          if (r.ok) { toast('Connection works: a probe file was written, read back and removed'); out.innerHTML = ''; }
-          else {
-            out.innerHTML = `<div class="row" style="color:var(--offline);font-size:11.5px">${esc(r.error)}</div>`;
-            if (r.host_key) {
-              const pin = h(`<div class="row" style="font-size:11.5px">
-                <span>Server presents <b>${esc(r.host_key.type)}</b> key <span class="mono">${esc(r.host_key.fingerprint)}</span>.
-                Compare it with the server's own fingerprint (<span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub</span>) before trusting it.</span>
-                <button type="button" class="btn btn-sm" data-need="admin">Trust this key</button></div>`);
-              pin.querySelector('button').addEventListener('click', async () => {
-                try {
-                  await api(url, { method: 'PATCH', body: JSON.stringify({ options: { ...d.options, known_hosts: r.host_key.known_hosts } }) });
-                  toast('Host key pinned — run Test again');
-                  load();
-                } catch (e) { toast(e.message, 'err'); }
-              });
-              out.appendChild(pin);
-            }
-          }
+          // Kept across the reload below: it re-renders every row, and the
+          // failure (with the SFTP key to pin) must still be there after it.
+          if (r.ok) { testResults.delete(d.id); toast('Connection works: a probe file was written, read back and removed'); }
+          else testResults.set(d.id, r);
         } catch (e) { toast(e.message, 'err'); }
         load();
       });
