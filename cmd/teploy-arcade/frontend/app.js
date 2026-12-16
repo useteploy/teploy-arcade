@@ -71,10 +71,25 @@ function skinMarkup(name, cls) {
   const bg = `background:linear-gradient(150deg,hsl(${hue} 32% 46%),hsl(${hue} 32% 28%))`;
   const span = `<span class="${cls || 'skin'}" style="${bg}">`;
   if (!headsEnabled()) return `${span}</span>`;
-  // onerror removes the img rather than swapping a placeholder in: the gradient
-  // underneath is already the placeholder. no-referrer so the avatar service
-  // never learns which panel asked.
-  return `${span}<img src="${HEADS_URL}/${encodeURIComponent(name)}/32" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
+  // A head that fails to load is removed rather than swapped for a placeholder:
+  // the gradient underneath is already the placeholder (installHeadFallback
+  // does that job - no inline handler; the page's Content-Security-Policy
+  // refuses inline script). no-referrer so the avatar service never learns
+  // which panel asked.
+  return `${span}<img src="${HEADS_URL}/${encodeURIComponent(name)}/32" alt="" loading="lazy" referrerpolicy="no-referrer" data-head-fallback></span>`;
+}
+
+// dropBrokenHead removes a failed head image so the gradient behind it shows.
+// Listened for in the capture phase because <img> error events do not bubble.
+// Only an image the panel marked is touched, so nothing else on the page is
+// removed by a failed load.
+function dropBrokenHead(ev) {
+  const el = ev.target;
+  if (el instanceof HTMLImageElement && el.hasAttribute('data-head-fallback')) el.remove();
+}
+
+function installHeadFallback() {
+  document.addEventListener('error', dropBrokenHead, true);
 }
 
 // "paper unknown" was the header on four deployed servers. The word is a
@@ -2024,4 +2039,5 @@ async function boot() {
 }
 
 installAccessibility();
+installHeadFallback();
 boot();

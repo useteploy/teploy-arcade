@@ -46,7 +46,14 @@ type publicOriginKey struct{}
 func withPublicOrigin(r *http.Request, origin string) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), publicOriginKey{}, origin))
 }
+
+// secureRequest reports whether the browser reached the panel over HTTPS,
+// which is what makes the session cookie Secure: the connection itself is
+// TLS, the operator declared an HTTPS public origin, or a trusted proxy said
+// so (security audit 2026-12, A-1/R07 - see requestScheme for why only a
+// trusted proxy's word counts).
 func secureRequest(r *http.Request) bool {
 	origin, _ := r.Context().Value(publicOriginKey{}).(string)
-	return r.TLS != nil || origin != ""
+	proxied, _ := r.Context().Value(secureRequestKey{}).(bool)
+	return r.TLS != nil || origin != "" || proxied
 }

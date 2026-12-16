@@ -30,6 +30,24 @@ test('heads require explicit consent, encode names, omit referrer, retain fallba
   assert.match(c.skinMarkup('a/b'), /referrerpolicy="no-referrer"/);
   assert.match(c.skinMarkup('a/b'), /linear-gradient/);
 });
+test('a failed head is removed by the capturing listener, never an inline handler', () => {
+  // The page's Content-Security-Policy allows no inline script, on*= included,
+  // so the fallback cannot be an onerror attribute. It is a marked image and
+  // one capture-phase listener (img error events do not bubble).
+  class Image { constructor(marked) { this.marked = marked; this.removed = false; } hasAttribute(n) { return this.marked && n === 'data-head-fallback'; } remove() { this.removed = true; } }
+  const c = run(['dropBrokenHead'], {HTMLImageElement: Image});
+  const head = new Image(true), icon = new Image(false), other = {};
+  c.dropBrokenHead({target: head}); c.dropBrokenHead({target: icon}); c.dropBrokenHead({target: other});
+  assert.equal(head.removed, true);
+  assert.equal(icon.removed, false);
+  assert.equal(other.removed, undefined);
+  const c2 = run(['headsEnabled', 'skinHue', 'skinMarkup'], {localStorage: {getItem: () => 'on'}, HEADS_KEY: 'arcade.heads', HEADS_URL: 'https://mc-heads.net/avatar'});
+  const markup = c2.skinMarkup('a/b');
+  assert.match(markup, /data-head-fallback/);
+  assert.doesNotMatch(markup, /\son[a-z]+=/);
+  assert.match(src, /addEventListener\('error', dropBrokenHead, true\)/);
+  assert.match(src, /installAccessibility\(\);\s*installHeadFallback\(\);\s*boot\(\);\s*$/);
+});
 for (const [host, want] of [['game.example','game.example:25565'],['192.0.2.5','192.0.2.5:25565'],['2001:db8::5','[2001:db8::5]:25565'],['[2001:db8::5]','[2001:db8::5]:25565'],['','Port 25565 · configure -game-host to share a join address']]) {
   test(`join address ${host || 'unset'} never uses panel listener`, () => {
     const c = run(['gameAddress'], {state: {host: {public_game_host: host}}, location: {hostname: 'panel.example'}});

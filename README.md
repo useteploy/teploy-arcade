@@ -33,7 +33,7 @@ The first run is locked until the administrator uses the bootstrap token printed
 
 ## API
 
-Requests use the same-origin session cookie. JSON mutations require `Content-Type: application/json`; a missing session returns 401, insufficient role 403, and unclaimed setup state 503. Bootstrap endpoints and health remain accessible before sign-in.
+Requests use the same-origin session cookie. JSON mutations require `Content-Type: application/json`; a missing session returns 401, insufficient role 403, and unclaimed setup state 503. Bootstrap endpoints and health remain accessible before sign-in. Every response carries anti-framing, `nosniff`, `no-referrer` and a Content-Security-Policy headers set (`script-src 'self'` plus a hash of the one inline script). The session cookie is `Secure` whenever the browser reached the panel over HTTPS: on a TLS connection, with `-public-origin`, or behind a proxy listed in `-trusted-proxies` (see DEPLOY.md).
 
 | Route | Purpose |
 |---|---|
