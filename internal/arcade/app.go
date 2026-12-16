@@ -190,8 +190,11 @@ func RunContext(ctx context.Context, cfg Config) error {
 		}
 	})
 
+	// The security headers wrap everything (see security_headers.go): every
+	// response, the API and the assets included.
 	srv := newHTTPServer(net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		mutationPolicy(cfg.PublicOrigin, limitBodies(mgr.auth.attach(mux))))
+		securityHeaders(contentSecurityPolicy(cfg.Web))(
+			mutationPolicy(cfg.PublicOrigin, limitBodies(mgr.auth.attach(mux)))))
 
 	banner(cfg, mgr)
 	done := make(chan struct{})
