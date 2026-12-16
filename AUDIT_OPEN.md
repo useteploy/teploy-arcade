@@ -1,5 +1,66 @@
 # Open audit items
 
+## December 2026 security audit - reconciliation (2026-12-15)
+
+The December 2026 audit of the live products (teploy-dash, teploy-observe,
+teploy-arcade) found the Arcade code sound on a light pass and its live
+deployment at odds with DEPLOY.md. Resolved in source on
+`fix/security-audit-2026-12`:
+
+- **A-2 - page security headers: resolved.** Every response carries
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer` and a Content-Security-Policy
+  (`internal/arcade/security_headers.go`): `script-src 'self'` plus a hash of
+  index.html's one inline script, styles may be inline, images only from the
+  panel / `data:` / the opt-in head service, connections only to the panel,
+  `frame-ancestors 'none'`. The avatar's inline `onerror` became a
+  capture-phase listener. A test reads the shipped frontend and fails if a
+  later inline handler, `eval`, extra inline script or new image source
+  breaks the fit. Verified in headless Chromium against the built binary:
+  setup, login, dashboard, every section, the event stream and a running
+  server's console WebSocket, with no CSP violation.
+- **R07 / A13 (deployment half) - Secure cookie behind a proxy: resolved.**
+  The cookie was already `Secure` on TLS or with `-public-origin`.
+  `-trusted-proxies` / `TEPLOY_ARCADE_TRUSTED_PROXIES` now lists the proxies
+  whose `X-Forwarded-Proto: https` is believed (`internal/arcade/request_scheme.go`),
+  which covers a panel reached by several names or addresses. From any
+  other peer the header is ignored; a malformed entry refuses to start.
+- **R04 / A11 - login limiting: resolved** (landed earlier at `api_ext.go`,
+  `AllowLoginOrigin` / `AllowLoginAccount`): every password login is limited
+  per originating address and per account as well as by the four-slot
+  concurrency gate and the credential length caps. The pass-6 and pass-7
+  deferral entries below are kept as history and marked resolved.
+- **R06 / A13 - cross-origin protection: resolved** (landed earlier at
+  `request_policy.go`): `http.CrossOriginProtection` on every route with the
+  public origin as the trusted origin, and `application/json` required on
+  every mutation body. The deferral entries below are kept as history and
+  marked resolved. The reverse-proxy documentation pass it was waiting on is
+  DEPLOY.md "TLS, game addresses and session policy".
+- **I-5 - this register was stale:** it still listed R04/A11 and R06/A13 as
+  deferred after both had landed. Corrected here.
+
+Still open after this pass, none of them a code defect:
+
+- **A-1 (deployment):** the live panel was plain HTTP on `0.0.0.0:3457`
+  with no TLS proxy and no public origin. Until it follows DEPLOY.md
+  (Caddy in front with TLS, bound to loopback, `-public-origin`, the port
+  firewalled off the LAN) the session cookie travels unencrypted and cannot
+  be `Secure`. The audit ranks it Medium because the panel drives Docker as
+  root.
+- **X-2:** cookies are host-scoped, not port-scoped, so `gss_session` is
+  sent to every other service on the same IP. Only a dedicated hostname with
+  TLS closes that (a `__Host-` cookie then follows); it is the same
+  deployment decision as A-1.
+- **I-2:** the panel runs as root with `docker.sock` by design (documented);
+  a non-root deploy user needs teploy-cli support.
+- **Base image:** the runtime is `alpine:3.24` pinned by digest.
+  `docker-cli` is a community package, and Alpine supports a branch's
+  community repository only until the next stable release; 3.25 was released
+  on 2026-12-03, so 3.24's community packages no longer receive fixes
+  (`apk upgrade` covers main). Moving the runtime to `alpine:3.25` at its
+  index digest is a one-line change for the next release; it was left alone
+  here because v0.32.0 had just shipped. Current digest of `alpine:3.25`:
+  `sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc`.
 
 ## Current implementation reconciliation (2026-10-07; acceptance/publication pending)
 
@@ -229,10 +290,10 @@ Reviewed against `329e67e73352aa7f972182ee02bd489d73234d8c` (all 74 findings ver
 
 ### Deferred, with rationale (37)
 
-1. R04 - Login rate limiting / per-account session caps: corroborates A11; needs the idle-vs-active policy the reverted cap attempt documented, plus a per-origin limiter table design.
+1. R04 - Login rate limiting / per-account session caps: corroborates A11; needs the idle-vs-active policy the reverted cap attempt documented, plus a per-origin limiter table design. **RESOLVED** (per-origin and per-account limits landed at `api_ext.go`; see the December 2026 reconciliation above).
 2. R05 (tail) - Audit store with its own synchronization and rotated append storage, plus a durable audit-health indication: the byte caps bound the amplification; the store split is a rework of Auth's locking.
-3. R06 - http.CrossOriginProtection + mandatory JSON content type on mutations: corroborates A13; needs the TLS-termination/proxy decision so trusted origins are real.
-4. R07 - Secure-cookie/public-origin configuration: corroborates A13's deployment half; deliberately not X-Forwarded-Proto.
+3. R06 - http.CrossOriginProtection + mandatory JSON content type on mutations: corroborates A13; needs the TLS-termination/proxy decision so trusted origins are real. **RESOLVED** (`request_policy.go`, public origin as the trusted origin; see the December 2026 reconciliation above).
+4. R07 - Secure-cookie/public-origin configuration: corroborates A13's deployment half; deliberately not X-Forwarded-Proto. **RESOLVED** (`-public-origin`, and since December 2026 X-Forwarded-Proto from a `-trusted-proxies` peer only).
 5. R08 - Typed, scoped MCP tools replacing raw console: corroborates A27; a token/client migration decision.
 6. R09 (tail) - Origin validation per the MCP transport spec and explicit protocol-version negotiation: the strictness that needs no product decision landed; the rest is a client-contract change.
 7. R10 - 202 + durable operation IDs for long HTTP work: corroborates A14/A38; the async-operation resource is an API-shape change.
@@ -321,8 +382,8 @@ Reviewed against `dcfe671f707bb36fe541690fd27815b37c6435ae` (all 43 findings ver
 1. A06 - Verified live-snapshot ack contract: rcon delivery/rejection is now checked, but a per-template typed snapshot adapter that verifies save state (not command acceptance) is the real fix; needs a template-capability design. Until then the conservative failure paths refuse the backup.
 2. A07 - Cross-server shared-capacity reservation manager (filesystem-identity keyed, mutex, deferred release): the per-entry free-space checks bound the destruction; strict concurrent-restore isolation needs the reservation service.
 3. A10 - Multi-resource transactions for server state (servers.json + trees + model snapshots): a map-copy cannot make a multi-file operation atomic; wants the restore journal design (R1 in the report) generalized. The credential stores (the audit's named impact) are fixed.
-4. A11 - Per-account session cap: REVERTED after implementation - evicting the oldest session conflicts with the tested invariant that a live session survives concurrent logins (TestALoginDoesNotDisturbLiveSessions). Needs an idle-vs-active policy (last-use tracking). Per-origin rate-limiter table also open; the semaphore bounds concurrency, not guessing frequency.
-5. A13 - http.CrossOriginProtection middleware + mandatory application/json on mutation routes + explicit https/deployment config: needs a decision on how TLS is terminated (X-Forwarded-Proto is deliberately not trusted); bundling it with a reverse-proxy documentation pass.
+4. A11 - Per-account session cap: REVERTED after implementation - evicting the oldest session conflicts with the tested invariant that a live session survives concurrent logins (TestALoginDoesNotDisturbLiveSessions). Needs an idle-vs-active policy (last-use tracking). Per-origin rate-limiter table also open; the semaphore bounds concurrency, not guessing frequency. **RESOLVED in its limiting half** (reject-new caps at the 32-per-account bound keep live sessions; the per-origin and per-account login limits landed at `api_ext.go`). An idle-vs-active eviction policy is not planned: rejecting a new login at the cap is the deliberate behaviour.
+5. A13 - http.CrossOriginProtection middleware + mandatory application/json on mutation routes + explicit https/deployment config: needs a decision on how TLS is terminated (X-Forwarded-Proto is deliberately not trusted); bundling it with a reverse-proxy documentation pass. **RESOLVED** (CrossOriginProtection and the JSON requirement landed at `request_policy.go`; `-public-origin` is the explicit HTTPS config and DEPLOY.md carries the proxy pass; since December 2026 X-Forwarded-Proto is trusted from `-trusted-proxies` peers only).
 6. A17 - Stable cursor pagination for directory listings (the truncated flag is honest but one page only).
 7. A21 - Durable deletion tombstones + detach/delete API split (detach vs delete_managed_data vs delete_backups): an API-contract change that should land together with A35's proper confirmation dialog.
 8. A24 - Structured docker tri-state supervision API (running/stopped/unknown as types, watcher re-registration): the retry loop landed; the typed API is a runner-interface change rippling through every caller.
