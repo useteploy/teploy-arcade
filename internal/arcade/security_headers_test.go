@@ -1,7 +1,9 @@
 package arcade
 
 import (
+	"context"
 	"crypto/sha256"
+	gotls "crypto/tls"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 const frontendDir = "../../cmd/teploy-arcade/frontend"
@@ -171,5 +174,142 @@ func TestPanelCannotBeFramed(t *testing.T) {
 		if rec.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 			t.Errorf("%s can be framed: %v", target, rec.Header())
 		}
+	}
+}
+
+// ─── Trusted proxies and the Secure cookie ────────────────────────────────
+
+func mustProxies(t *testing.T, list ...string) trustedProxies {
+	t.Helper()
+	p, err := parseTrustedProxies(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestParseTrustedProxies(t *testing.T) {
+	p := mustProxies(t, "127.0.0.1", "10.0.0.0/8", "::1", " 192.0.2.0/24 ", "")
+	if len(p) != 4 {
+		t.Fatalf("parsed %d prefixes: %v", len(p), p)
+	}
+	// A bare IP is that address alone.
+	if p[0].String() != "127.0.0.1/32" || p[2].String() != "::1/128" {
+		t.Fatalf("bare IPs = %v, %v", p[0], p[2])
+	}
+	for _, bad := range []string{"localhost", "caddy", "10.0.0.0/33", "10.0.0.0/8/9", "proxy.example", "http://127.0.0.1"} {
+		if _, err := parseTrustedProxies([]string{bad}); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	if p, err := parseTrustedProxies(nil); err != nil || len(p) != 0 {
+		t.Fatalf("empty list = %v err=%v", p, err)
+	}
+}
+
+// Security audit 2026-12, A-1/R07: X-Forwarded-Proto is believed only when
+// the connection came from an address the operator listed.
+func TestForwardedProtoTrustedOnlyFromListedProxies(t *testing.T) {
+	proxies := mustProxies(t, "127.0.0.1", "10.0.0.0/8")
+	cases := []struct {
+		name       string
+		peer, xfp  string
+		trusted    trustedProxies
+		wantSecure bool
+	}{
+		{"loopback proxy, https", "127.0.0.1:40000", "https", proxies, true},
+		{"cidr proxy, https", "10.1.2.3:40000", "https", proxies, true},
+		{"ipv4-mapped loopback (a dual-stack listener's RemoteAddr)", "[::ffff:127.0.0.1]:40000", "https", proxies, true},
+		{"case-insensitive", "127.0.0.1:40000", "HTTPS", proxies, true},
+		{"client scheme is the first hop", "127.0.0.1:40000", "https, http", proxies, true},
+		{"proxy says http", "127.0.0.1:40000", "http", proxies, false},
+		{"first hop is http", "127.0.0.1:40000", "http, https", proxies, false},
+		{"garbage", "127.0.0.1:40000", "h2c", proxies, false},
+		{"no header", "127.0.0.1:40000", "", proxies, false},
+		{"unlisted peer claims https", "192.0.2.9:40000", "https", proxies, false},
+		{"lan peer claims https", "192.168.1.9:40000", "https", proxies, false},
+		{"other private range", "172.16.0.9:40000", "https", proxies, false},
+		{"nobody is trusted", "127.0.0.1:40000", "https", nil, false},
+		{"malformed peer", "not-an-address", "https", proxies, false},
+	}
+	for _, c := range cases {
+		var secure bool
+		h := requestScheme(c.trusted, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			secure = secureRequest(withPublicOrigin(r, ""))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/login", nil)
+		req.RemoteAddr = c.peer
+		if c.xfp != "" {
+			req.Header.Set("X-Forwarded-Proto", c.xfp)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if secure != c.wantSecure {
+			t.Errorf("%s: secure = %v, want %v", c.name, secure, c.wantSecure)
+		}
+	}
+}
+
+// The two things that made a cookie Secure before are unchanged: TLS on the
+// connection itself, and a declared public origin - with or without proxies.
+func TestSecureCookieStillFollowsTLSAndPublicOrigin(t *testing.T) {
+	plain := httptest.NewRequest(http.MethodGet, "/api/login", nil)
+	if secureRequest(withPublicOrigin(plain, "")) {
+		t.Fatal("a plain request with no public origin is not secure")
+	}
+	if !secureRequest(withPublicOrigin(plain, "https://panel.example.com")) {
+		t.Fatal("a declared public origin is secure")
+	}
+	// httptest.NewRequest cannot set TLS on a server-side request directly;
+	// the TLS field is what the server fills in for a TLS connection.
+	tls := plain.Clone(context.Background())
+	tls.TLS = &gotls.ConnectionState{}
+	if !secureRequest(withPublicOrigin(tls, "")) {
+		t.Fatal("a TLS connection is secure")
+	}
+	// An untrusted peer's header never leaks into the flag through the chain.
+	var secure bool
+	h := requestScheme(mustProxies(t, "10.0.0.0/8"), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		secure = secureRequest(withPublicOrigin(r, ""))
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/login", nil)
+	req.RemoteAddr = "192.0.2.9:40000"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if secure {
+		t.Fatal("an untrusted peer's X-Forwarded-Proto made the request secure")
+	}
+}
+
+// End to end for the cookie: behind a trusted TLS proxy the session cookie
+// is Secure, which is what keeps it off the wire were the proxy to be
+// bypassed; from anyone else the header changes nothing.
+func TestSessionCookieSecureBehindTrustedProxy(t *testing.T) {
+	issue := func(peer string) *httptest.ResponseRecorder {
+		h := requestScheme(mustProxies(t, "127.0.0.1"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			setSessionCookie(w, withPublicOrigin(r, ""), &Session{Token: "t", Expires: time.Now().Add(time.Hour)})
+		}))
+		req := httptest.NewRequest(http.MethodPost, "/api/login", nil)
+		req.RemoteAddr = peer
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	cookies := issue("127.0.0.1:40000").Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("behind a trusted proxy the session cookie must be Secure: %+v", cookies)
+	}
+	cookies = issue("192.0.2.9:40000").Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Secure {
+		t.Fatalf("a direct client's claim made the cookie Secure: %+v", cookies)
+	}
+}
+
+// A typo in the proxy list refuses to start rather than quietly leaving the
+// proxy untrusted.
+func TestRunRefusesAMalformedTrustedProxyList(t *testing.T) {
+	err := RunContext(context.Background(), Config{Host: "127.0.0.1", Port: 0, DataDir: filepath.Join(t.TempDir(), "never"), NoAuth: true, TrustedProxies: []string{"caddy"}})
+	if err == nil || !strings.Contains(err.Error(), "trusted-proxies") {
+		t.Fatalf("err = %v, want a trusted-proxies error", err)
 	}
 }

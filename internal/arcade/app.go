@@ -32,6 +32,10 @@ type Config struct {
 	DataHost       string   // host-side path matching DataDir, when containerised
 	PublicOrigin   string   // explicit browser origin when TLS terminates at a trusted proxy
 	PublicGameHost string   // game-client hostname, independent of the panel listener
+	// TrustedProxies are the addresses (IPs or CIDRs) of proxies whose
+	// X-Forwarded-Proto: https the panel believes, so the session cookie is
+	// Secure behind them without a public origin. Empty trusts no one.
+	TrustedProxies []string
 
 	// Credentials to create the first admin with, when the panel has none.
 	// Supplying them is how a deployment skips the first-run flow entirely -
@@ -63,6 +67,10 @@ func RunContext(ctx context.Context, cfg Config) error {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 			return fmt.Errorf("public-origin must be an absolute HTTPS origin without a path")
 		}
+	}
+	proxies, err := parseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("trusted-proxies must be IP addresses or CIDRs: %w", err)
 	}
 	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
@@ -190,11 +198,12 @@ func RunContext(ctx context.Context, cfg Config) error {
 		}
 	})
 
-	// The security headers wrap everything (see security_headers.go): every
-	// response, the API and the assets included.
+	// Outermost first: the scheme (read from the direct peer), the security
+	// headers (every response, see security_headers.go), then the mutation
+	// policy, the body caps and the session.
 	srv := newHTTPServer(net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		securityHeaders(contentSecurityPolicy(cfg.Web))(
-			mutationPolicy(cfg.PublicOrigin, limitBodies(mgr.auth.attach(mux)))))
+		requestScheme(proxies, securityHeaders(contentSecurityPolicy(cfg.Web))(
+			mutationPolicy(cfg.PublicOrigin, limitBodies(mgr.auth.attach(mux))))))
 
 	banner(cfg, mgr)
 	done := make(chan struct{})

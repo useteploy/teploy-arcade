@@ -45,7 +45,12 @@ func main() {
 		origins      = flag.String("origin", "", "Extra hostnames allowed to open the console socket, comma separated (for a proxied deploy)")
 		publicOrigin = flag.String("public-origin", os.Getenv("TEPLOY_ARCADE_PUBLIC_ORIGIN"), "HTTPS browser origin when TLS terminates at a trusted proxy")
 		gameHost     = flag.String("game-host", os.Getenv("TEPLOY_ARCADE_GAME_HOST"), "Hostname game clients should use; independent of the panel URL")
-		showVer      = flag.Bool("version", false, "Print version and exit")
+		// Addresses of the TLS-terminating proxy (or proxies) in front of the
+		// panel. Only from these peers is X-Forwarded-Proto: https believed,
+		// which is what marks the session cookie Secure when no -public-origin
+		// is set. Comma separated; IPs or CIDRs.
+		trustedProxies = flag.String("trusted-proxies", os.Getenv("TEPLOY_ARCADE_TRUSTED_PROXIES"), "Proxy addresses whose X-Forwarded-Proto may be trusted, comma separated")
+		showVer        = flag.Bool("version", false, "Print version and exit")
 
 		// Provisioning the first admin here skips the first-run setup flow and
 		// its token entirely, which is how most deployments should run: the
@@ -94,6 +99,7 @@ func main() {
 		Origins:      splitList(*origins),
 		DataHost:     *dataHost,
 		PublicOrigin: *publicOrigin, PublicGameHost: *gameHost,
+		TrustedProxies: splitList(*trustedProxies),
 
 		AdminUser:     *adminUser,
 		AdminPassword: *adminPass,
