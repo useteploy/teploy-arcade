@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/coder/websocket v1.8.13
+	github.com/coder/websocket v1.8.16
 	github.com/pkg/sftp v1.13.13
 	github.com/rclone/rclone v1.76.1
 	golang.org/x/crypto v0.60.0
