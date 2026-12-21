@@ -5,6 +5,8 @@ described in their GitHub release notes.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-20
+
 ### Security
 
 - **Releases are dual-signed.** Each release now carries `manifest.json` (the
