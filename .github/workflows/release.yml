@@ -1,101 +1,243 @@
 name: Release
 
+# Dual-signed releases (Ed25519 + ML-DSA-65), the same scheme as teploy-cli.
+# See "Releasing" in README.md.
+#
+# 1. Pushing a vX.Y.Z tag runs CI on the exact commit. `prepare` waits for
+#    approval of the `arcade-release` environment, refuses reused versions
+#    and tag drift, builds once with GoReleaser, gates the exact archives and
+#    publishes a DRAFT release whose manifest.json is signed by the online
+#    Ed25519 publisher key.
+# 2. The maintainer co-signs the draft's manifest offline with the
+#    ML-DSA-65 seed (scripts/offline-cosign.sh), which prints step 3.
+# 3. Dispatching this workflow with the tag and the base64 signature
+#    (`promote`, same environment) refuses a tag older than the newest
+#    published release (unless allow_downgrade), verifies both signatures
+#    over the exact assets, publishes the release as latest and re-verifies
+#    the published assets.
+# 4. `distribute` then downloads and verifies the published release again,
+#    builds the image from the verified linux/amd64 binary with the
+#    Dockerfile of the signed commit, scans it and pushes it. It runs no step
+#    with write access to the repository's contents.
+#
+# Nothing is published (release or image) before step 3.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to promote (vX.Y.Z)
+        required: true
+      signature:
+        description: Base64 raw offline ML-DSA-65 signature over the draft manifest
+        required: true
+      allow_downgrade:
+        description: Promote even though a newer release is already published (a deliberate rollback)
+        type: boolean
+        default: false
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: teploy-arcade-release
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
-  # A tag must publish only a verified commit: the release and image jobs used
-  # to run independently of every check main enforces, so a tagged commit that
-  # failed vet, the race suite or the frontend test shipped anyway.
+  # A tag must publish only a verified commit.
   verify:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
-  release:
+  prepare:
+    if: github.event_name == 'push'
     needs: verify
     runs-on: ubuntu-latest
+    environment: arcade-release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.5'
       - name: Reject reused release versions and tag drift
-        run: python3 .github/scripts/release-guard.py
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release-guard.py
+      - name: Validate tag and provision tools
+        env:
+          ROOT_JSON: ${{ vars.ARCADE_ROOT_JSON }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          printf '%s' "$ROOT_JSON" > "$RUNNER_TEMP/root.json"
+          # The environment's root must be the root committed in the repo.
+          cmp "$RUNNER_TEMP/root.json" internal/releasesign/roots/stable.json
+          go build -o "$RUNNER_TEMP/teploy-arcade-release" ./cmd/teploy-arcade-release
+          go build -o "$RUNNER_TEMP/teploy-arcade-verify" ./cmd/teploy-arcade-verify
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           version: v2.18.2
-          args: release --clean
+          # Build, checksum and write release notes only; this job publishes
+          # a draft itself.
+          args: release --clean --skip=publish,announce
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Gate exact archives and publish publisher-signed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ED_KEY: ${{ secrets.ARCADE_ED25519_PKCS8_BASE64 }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ED_KEY" | base64 --decode > "$key"
+          unset ED_KEY
+          "$RUNNER_TEMP/teploy-arcade-release" gate "$TAG" dist > dist/gate.json
+          "$RUNNER_TEMP/teploy-arcade-release" assemble "$RUNNER_TEMP/root.json" "$TAG" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" dist "$key"
+          {
+            echo "Dual-signed (Ed25519 + ML-DSA-65); see \"Verifying a release\" in README.md."
+            echo
+            if [ -f dist/CHANGELOG.md ]; then cat dist/CHANGELOG.md; fi
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/teploy-arcade_*.tar.gz dist/checksums.txt \
+            dist/manifest.json dist/manifest.ed25519.sig dist/gate.json \
+            --draft --verify-tag --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Draft staged. Co-sign offline: scripts/offline-cosign.sh $TAG internal/releasesign/roots/stable.json <offline.seed>" >> "$GITHUB_STEP_SUMMARY"
+          echo "manifest.json sha256: $(sha256sum dist/manifest.json | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo "gate.json sha256: $(sha256sum dist/gate.json | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
 
-  # Publish an image only after binary publication succeeds; scan the exact
-  # locally loaded image and push it without a second build.
-  image:
-    needs: [verify, release]
+  promote:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: arcade-release
+    # Publishing the release is all this job does; the image is
+    # `distribute`'s, which never holds contents: write.
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+      - name: Validate tag and provision tools
+        env:
+          ROOT_JSON: ${{ vars.ARCADE_ROOT_JSON }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          printf '%s' "$ROOT_JSON" > "$RUNNER_TEMP/root.json"
+          cmp "$RUNNER_TEMP/root.json" internal/releasesign/roots/stable.json
+          go build -o "$RUNNER_TEMP/teploy-arcade-release" ./cmd/teploy-arcade-release
+          go build -o "$RUNNER_TEMP/teploy-arcade-verify" ./cmd/teploy-arcade-verify
+      - name: Refuse a release older than the newest published one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade }}
+        run: |
+          # Actions' default bash has no pipefail: without it a failed
+          # listing would reach the check as "no releases" and pass.
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            bash scripts/check-promote-order.sh "$TAG" "$ALLOW_DOWNGRADE"
+      - name: Verify complete draft and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNATURE: ${{ inputs.signature }}
+        run: |
+          state=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '[.isDraft,.isPrerelease] | @tsv')
+          case "$state" in
+            $'false\tfalse') exit 0 ;; # Retry the image from a published release.
+            $'true\tfalse') ;;
+            *) echo "Expected a draft release" >&2; exit 1 ;;
+          esac
+          printf '%s' "$SIGNATURE" | base64 --decode > "$RUNNER_TEMP/manifest.mldsa65.sig"
+          [[ "$(wc -c < "$RUNNER_TEMP/manifest.mldsa65.sig")" -eq 3309 ]]
+          gh release upload "$TAG" "$RUNNER_TEMP/manifest.mldsa65.sig" --clobber
+          bash scripts/verify-release.sh draft
+          gh release edit "$TAG" --draft=false --latest
+      - name: Download and verify the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-release.sh published
+
+  # The image, from the published release verified again here.
+  # Re-dispatching promote for the newest release reruns this.
+  distribute:
+    if: github.event_name == 'workflow_dispatch'
+    needs: promote
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Require the same immutable source tag as the binary release
-        run: python3 .github/scripts/release-guard.py --identity-only
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+      - name: Provision tools
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          # promote checked the environment's root against this file.
+          cp internal/releasesign/roots/stable.json "$RUNNER_TEMP/root.json"
+          go build -o "$RUNNER_TEMP/teploy-arcade-release" ./cmd/teploy-arcade-release
+          go build -o "$RUNNER_TEMP/teploy-arcade-verify" ./cmd/teploy-arcade-verify
+      - name: Download and verify the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-release.sh published
+
+      # The image is the Dockerfile's runtime stage with its `build` stage
+      # replaced by the verified linux/amd64 binary: nothing is recompiled.
+      - name: Build the image from the verified binary
+        run: |
+          version=${TAG#v}
+          revision=$(jq -er .source_revision "$RUNNER_TEMP/published/manifest.json")
+          context="$RUNNER_TEMP/image"
+          mkdir -p "$context/out"
+          tar -xzf "$RUNNER_TEMP/published/teploy-arcade_linux_amd64.tar.gz" -C "$context/out" teploy-arcade
+          git checkout --quiet "$revision" -- Dockerfile
+          docker buildx build --load --platform linux/amd64 --build-context "build=$context" \
+            --label org.opencontainers.image.title=teploy-arcade \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$revision" \
+            --label org.opencontainers.image.source=https://github.com/useteploy/teploy-arcade \
+            --label org.opencontainers.image.licenses=MIT \
+            -t "ghcr.io/useteploy/teploy-arcade:$version" .
+      - name: Scan the exact image before publishing its tags
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa \
+            image --exit-code 1 --severity HIGH,CRITICAL "ghcr.io/useteploy/teploy-arcade:${TAG#v}"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
-        id: meta
-        with:
-          images: ghcr.io/useteploy/teploy-arcade
-          # R69 (audit pass 7): `latest` moves only on stable releases. The
-          # old raw rule `enable=!is_prerelease` passed a literal the action's
-          # parser rejects (it requires exactly true/false after expression
-          # expansion), which threw before ANY tag was produced - stable
-          # included. flavor latest=auto is the action's own semver-driven
-          # policy: semver tags get latest, prereleases do not.
-          flavor: |
-            latest=auto
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          push: false
-          load: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ github.ref_name }}
-
-      - name: Scan the exact image before publishing its tags
-        env:
-          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          image=$(printf '%s\n' "$IMAGE_TAGS" | head -n 1)
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa \
-            image --exit-code 1 --severity HIGH,CRITICAL "$image"
       - name: Publish the scanned image without rebuilding
-        env:
-          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          python3 .github/scripts/release-guard.py --identity-only
-          while IFS= read -r image; do
-            test -z "$image" || docker push "$image"
-          done <<< "$IMAGE_TAGS"
+          version=${TAG#v}
+          image=ghcr.io/useteploy/teploy-arcade
+          docker tag "$image:$version" "$image:${version%.*}"
+          docker tag "$image:$version" "$image:latest"
+          for tag in "$version" "${version%.*}" latest; do
+            docker push "$image:$tag"
+          done

@@ -14,7 +14,21 @@ Docker host.
 
 ## Install
 
-On a host with Docker installed:
+On a host with Docker installed, either download a release and check it
+before unpacking (see "Verifying a release" in README.md):
+
+```sh
+tag=vX.Y.Z
+for f in teploy-arcade_linux_amd64.tar.gz checksums.txt manifest.json manifest.ed25519.sig manifest.mldsa65.sig; do
+    curl -fsSLO "https://github.com/useteploy/teploy-arcade/releases/download/$tag/$f"
+done
+go run github.com/useteploy/teploy-arcade/cmd/teploy-arcade-verify@latest --tag "$tag" \
+    --manifest manifest.json --ed25519-sig manifest.ed25519.sig --mldsa65-sig manifest.mldsa65.sig \
+    --checksums checksums.txt --archive teploy-arcade_linux_amd64.tar.gz --allow-expired \
+  && tar -xzf teploy-arcade_linux_amd64.tar.gz teploy-arcade
+```
+
+or build it yourself:
 
 ```sh
 # 1. Build for the target (static, no cgo)
@@ -132,8 +146,8 @@ docker run -d --name teploy-arcade \
   -public-origin https://panel.example.com -game-host games.example.com
 ```
 
-The image is published by the release workflow on a `v*` tag, so it exists from
-the first tagged release onward and not before. Building it yourself is one
+The image is published by the release workflow once a `v*` release has been
+co-signed and promoted, built from that release's verified linux/amd64 binary. Building it yourself is one
 command if you are ahead of a release:
 
 ```sh
@@ -337,9 +351,9 @@ Build and test the exact revision before copying the binary. Run `make build`, `
 
 Before promotion, use isolated disposable game fixtures to check create/start/stop/restart, daemon interruption and panel re-adoption, backup/restore, and storage/permission/cancellation failure paths. Verify keyboard-only navigation, skip link without route change, modal Escape/focus return, role-disabled controls, session revocation and player-head opt-in in a real browser. Do not use existing game worlds for destructive tests. Preserve any recovery staging reported after a restore failure.
 
-Deployment-specific checks remain necessary: confirm the proxy serves HTML on document requests and forwards SSE/WebSocket traffic, cookies are Secure through HTTPS, anonymous operations are refused, and game ports/protocols are reachable from the intended player network. Confirm the published archive checksum and container digest before installing. Publishing a tag or deploying to a real host is a separate promotion step; local validation does not create those artifacts.
+Deployment-specific checks remain necessary: confirm the proxy serves HTML on document requests and forwards SSE/WebSocket traffic, cookies are Secure through HTTPS, anonymous operations are refused, and game ports/protocols are reachable from the intended player network. Verify the release's signatures (README.md, "Verifying a release") and confirm the container digest before installing. Publishing a tag or deploying to a real host is a separate promotion step; local validation does not create those artifacts.
 
-Release tags are immutable version identities. The publisher refuses a version that already has a GitHub release, checks remote tag identity, and publishes/scans the image only after binary publication succeeds. Retry a failed new release before it creates a release; after publication begins, use a fresh version for a correction. Never move a previously published tag to a different commit. A historical release with mixed provenance needs a fresh coherent release rather than silent asset replacement.
+Release tags are immutable version identities. The publisher refuses a version that already has a GitHub release and checks remote tag identity. A tag produces only a draft signed by the CI key; the release is published after the offline ML-DSA-65 co-signature verifies, and the image is built from the verified binary, scanned and pushed only after that. Retry a failed new release before it creates a release; after publication begins, use a fresh version for a correction. Never move a previously published tag to a different commit. A historical release with mixed provenance needs a fresh coherent release rather than silent asset replacement.
 
 The supported Docker endpoint is a local Unix socket. Remote Docker daemons are refused for launch/adoption because Arcade cannot verify that remote bind paths and capacity describe its local filesystem. Host filesystem/capacity metrics describe the panel host (`panel_host` scope). For Geyser, use an enabled regular plugin jar and one bounded scalar `bedrock.port` mapping; turn `clone-remote-port` off and remove malformed or duplicate YAML port mappings before admission.
 
