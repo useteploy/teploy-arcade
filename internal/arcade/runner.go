@@ -1209,7 +1209,19 @@ func (r *dockerRunner) watchExit(ctx context.Context, s *Server, name string) {
 
 	backoff := time.Second
 	for {
-		out, err := dockerOutput(ctx, time.Minute, false, "wait", name)
+		out, err := dockerWait(ctx, name)
+		if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) &&
+			containerState(s.ID) == ContainerRunning {
+			// The wait window closed on a live container: that is the
+			// normal case, not a fault. `docker wait` only returns when the
+			// container stops, and the window exists so a hung daemon call
+			// cannot pin a wait slot forever. Re-arm at once, quietly. This
+			// used to be logged as a failure about once a minute per server
+			// and re-armed after the growing backoff, leaving up to 32s each
+			// time in which an exit went unwatched.
+			backoff = time.Second
+			continue
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				// We tore it down ourselves, so the kill is not a container
@@ -1274,6 +1286,17 @@ func (r *dockerRunner) watchExit(ctx context.Context, s *Server, name string) {
 		r.mgr.fail(s, code, reason)
 		return
 	}
+}
+
+// dockerWaitWindow bounds one `docker wait`. It is a re-arm interval, not a
+// failure deadline: watchExit re-waits silently when it lapses on a running
+// container.
+const dockerWaitWindow = 5 * time.Minute
+
+// dockerWait blocks until the container exits or the window lapses. A variable
+// so tests can drive watchExit without a daemon.
+var dockerWait = func(ctx context.Context, name string) ([]byte, error) {
+	return dockerOutput(ctx, dockerWaitWindow, false, "wait", name)
 }
 
 // containerOOMKilled asks the daemon whether the container was killed for

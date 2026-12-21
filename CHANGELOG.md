@@ -5,6 +5,21 @@ described in their GitHub release notes.
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-21
+
+### Fixed
+
+- **No more "docker wait failed" log spam, and exits are watched without
+  gaps.** The exit watcher bounds each `docker wait` so a hung daemon call
+  cannot hold a wait slot forever, but it treated that window lapsing on a
+  running server as a failure: it logged "docker wait failed but the container
+  is running" about once a minute per server (around 5,000 lines a day on a
+  five-server panel) and re-armed only after a backoff that grew to 32 seconds,
+  during which an exit went unwatched. A lapse on a running container is now a
+  quiet, immediate re-arm, and the window is five minutes. Real wait errors are
+  still logged and retried with backoff, and a container that is gone is still
+  reported.
+
 ## [0.34.0] - 2026-12-20
 
 ### Security
