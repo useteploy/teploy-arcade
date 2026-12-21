@@ -67,6 +67,61 @@ for script in cmd/teploy-arcade/frontend/*.js; do node --check "$script"; done
 go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 ```
 
-Tagged releases depend on CI, including race/frontend checks and a scanned candidate container. Actions and base images are pinned by immutable identifiers; GoReleaser is pinned and verifies dependency manifests without running `go mod tidy`. Dependabot proposes updates. Real game runtime, browser keyboard/session lifecycle, restore failure and deployed TLS acceptance must be exercised on the candidate before promotion; a passing source test is not proof of a deployed service.
+Tagged releases depend on CI, including race/frontend checks, a scanned candidate container and a signed-release dry run. Actions and base images are pinned by immutable identifiers; GoReleaser is pinned and verifies dependency manifests without running `go mod tidy`. Dependabot proposes updates. Real game runtime, browser keyboard/session lifecycle, restore failure and deployed TLS acceptance must be exercised on the candidate before promotion; a passing source test is not proof of a deployed service.
+
+### Verifying a release
+
+Every release after v0.33.0 is signed twice, the same way as the
+[teploy CLI](https://github.com/useteploy/teploy-cli):
+
+- `manifest.json` lists the size and SHA-256 of the four archives and
+  `checksums.txt`, and names the release version and the commit it was built
+  from.
+- `manifest.ed25519.sig` is an Ed25519 signature over it, made by the release
+  workflow with a key only that workflow can use.
+- `manifest.mldsa65.sig` is an ML-DSA-65 (post-quantum) signature over it,
+  made by the maintainer offline. A release cannot be published without it.
+
+The public keys are pinned in `internal/releasesign/roots/stable.json`. Check a
+download before you unpack it:
+
+```sh
+go run github.com/useteploy/teploy-arcade/cmd/teploy-arcade-verify@latest \
+  --tag vX.Y.Z --manifest manifest.json \
+  --ed25519-sig manifest.ed25519.sig --mldsa65-sig manifest.mldsa65.sig \
+  --checksums checksums.txt --archive teploy-arcade_linux_amd64.tar.gz \
+  --allow-expired
+```
+
+It prints nothing and exits 0 when both signatures are valid under the pinned
+keys, the manifest is for teploy-arcade and that tag, and `checksums.txt` and
+the archive match it; otherwise it says what failed. `--allow-expired`
+accepts a release more than seven days after it was signed. The GHCR image is
+built from the verified linux/amd64 binary, after verification.
+
+### Releasing
+
+Releases follow the teploy CLI's dual-signing flow (`.github/workflows/release.yml`):
+
+1. Update `CHANGELOG.md`, tag `vX.Y.Z` on reviewed `main` and push the tag to
+   both remotes. CI runs on the tagged commit, then `prepare` waits for
+   approval of the `arcade-release` environment, builds the archives once,
+   checks them, signs `manifest.json` with the Ed25519 publisher key and
+   creates a **draft** release.
+2. Within seven days, on a trusted machine with a reviewed checkout of the
+   tag, co-sign offline with the ML-DSA-65 seed (the same offline key as the
+   teploy CLI):
+
+   ```sh
+   scripts/offline-cosign.sh vX.Y.Z internal/releasesign/roots/stable.json /path/to/offline.seed
+   ```
+
+   It downloads the draft, checks every file and the publisher signature,
+   shows what it is about to sign, and prints a `gh workflow run release.yml
+   ... -f signature=...` command.
+3. Run that command and approve the environment again. `promote` checks both
+   signatures over the draft, publishes the release as latest, checks the
+   published files again, then builds, scans and pushes the image. If the
+   image step fails, run the same command again.
 
 [DEPLOY.md](DEPLOY.md) describes native systemd and container deployment. [AUDIT_OPEN.md](AUDIT_OPEN.md) tracks unresolved defects and acceptance gates. Historical PLAN/TODO and audit reports describe earlier checkpoints and may differ from current code.

@@ -37,3 +37,8 @@ checksum:
 
 changelog:
   use: github
+
+# Publishing is not GoReleaser's job. release.yml runs it with
+# --skip=publish,announce to build the archives, checksums.txt and release
+# notes, signs them into a draft release, and publishes the release and the
+# image only after the offline co-signature verifies.

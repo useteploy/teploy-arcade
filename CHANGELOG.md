@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to teploy-arcade are recorded here. Earlier releases are
+described in their GitHub release notes.
+
+## [Unreleased]
+
+### Security
+
+- **Releases are dual-signed.** Each release now carries `manifest.json` (the
+  size and SHA-256 of every archive and of `checksums.txt`), an Ed25519
+  signature made by the release workflow and an ML-DSA-65 (post-quantum)
+  co-signature made offline by the maintainer: the same scheme as the teploy
+  CLI, sharing its offline key. `teploy-arcade-verify` checks a download
+  before you unpack it; see "Verifying a release" in the README. Releases up
+  to v0.33.0 are unsigned.
+- **Nothing is published before the co-signature.** A tag now produces a
+  draft release; the GitHub release and the GHCR image are published only
+  after the offline co-signature verifies. The image is built from the
+  verified linux/amd64 binary instead of a separate build from source, then
+  scanned and pushed.
