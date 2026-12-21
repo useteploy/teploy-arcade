@@ -86,12 +86,21 @@ The public keys are pinned in `internal/releasesign/roots/stable.json`. Check a
 download before you unpack it:
 
 ```sh
-go run github.com/useteploy/teploy-arcade/cmd/teploy-arcade-verify@latest \
+go run github.com/useteploy/teploy-arcade/cmd/teploy-arcade-verify@vA.B.C \
   --tag vX.Y.Z --manifest manifest.json \
   --ed25519-sig manifest.ed25519.sig --mldsa65-sig manifest.mldsa65.sig \
   --checksums checksums.txt --archive teploy-arcade_linux_amd64.tar.gz \
   --allow-expired
 ```
+
+Replace `vA.B.C` with a version of the verifier you trust: one you have used
+or reviewed before, or on a first check the release you are verifying (that
+proves its files were signed with the keys in its own source, not that the
+source is sound). Do not use `@latest`: it resolves to whatever was tagged
+most recently, which is exactly what someone able to push a bad release would
+control. A pinned version is fixed by Go's checksum database, and it carries
+the release keys it was built with, so an older verifier still checks newer
+releases (until the keys are rotated).
 
 It prints nothing and exits 0 when both signatures are valid under the pinned
 keys, the manifest is for teploy-arcade and that tag, and `checksums.txt` and
@@ -119,9 +128,13 @@ Releases follow the teploy CLI's dual-signing flow (`.github/workflows/release.y
    It downloads the draft, checks every file and the publisher signature,
    shows what it is about to sign, and prints a `gh workflow run release.yml
    ... -f signature=...` command.
-3. Run that command and approve the environment again. `promote` checks both
-   signatures over the draft, publishes the release as latest, checks the
-   published files again, then builds, scans and pushes the image. If the
-   image step fails, run the same command again.
+3. Run that command and approve the environment again. `promote` refuses a
+   tag older than the newest published release, checks both signatures over
+   the draft, publishes the release as latest and checks the published files
+   again. `distribute` then verifies the published files once more and
+   builds (with the signed commit's `Dockerfile`), scans and pushes the
+   image. If the image step fails, run the same command again. To roll
+   `latest` back to an older release on purpose, add
+   `-f allow_downgrade=true`.
 
 [DEPLOY.md](DEPLOY.md) describes native systemd and container deployment. [AUDIT_OPEN.md](AUDIT_OPEN.md) tracks unresolved defects and acceptance gates. Historical PLAN/TODO and audit reports describe earlier checkpoints and may differ from current code.

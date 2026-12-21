@@ -11,10 +11,14 @@ name: Release
 # 2. The maintainer co-signs the draft's manifest offline with the
 #    ML-DSA-65 seed (scripts/offline-cosign.sh), which prints step 3.
 # 3. Dispatching this workflow with the tag and the base64 signature
-#    (`promote`, same environment) verifies both signatures over the exact
-#    assets, publishes the release as latest, re-verifies the published
-#    assets, then builds the image from the verified linux/amd64 binary,
-#    scans it and pushes it.
+#    (`promote`, same environment) refuses a tag older than the newest
+#    published release (unless allow_downgrade), verifies both signatures
+#    over the exact assets, publishes the release as latest and re-verifies
+#    the published assets.
+# 4. `distribute` then downloads and verifies the published release again,
+#    builds the image from the verified linux/amd64 binary with the
+#    Dockerfile of the signed commit, scans it and pushes it. It runs no step
+#    with write access to the repository's contents.
 #
 # Nothing is published (release or image) before step 3.
 on:
@@ -28,6 +32,10 @@ on:
       signature:
         description: Base64 raw offline ML-DSA-65 signature over the draft manifest
         required: true
+      allow_downgrade:
+        description: Promote even though a newer release is already published (a deliberate rollback)
+        type: boolean
+        default: false
 
 concurrency:
   group: teploy-arcade-release
@@ -53,7 +61,6 @@ jobs:
       contents: write
     env:
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,6 +70,8 @@ jobs:
         with:
           go-version: '1.27.5'
       - name: Reject reused release versions and tag drift
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/release-guard.py
       - name: Validate tag and provision tools
         env:
@@ -84,6 +93,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Gate exact archives and publish publisher-signed draft
         env:
+          GH_TOKEN: ${{ github.token }}
           ED_KEY: ${{ secrets.ARCADE_ED25519_PKCS8_BASE64 }}
         run: |
           umask 077
@@ -109,12 +119,12 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: arcade-release
+    # Publishing the release is all this job does; the image is
+    # `distribute`'s, which never holds contents: write.
     permissions:
       contents: write
-      packages: write
     env:
       TAG: ${{ inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -132,8 +142,17 @@ jobs:
           cmp "$RUNNER_TEMP/root.json" internal/releasesign/roots/stable.json
           go build -o "$RUNNER_TEMP/teploy-arcade-release" ./cmd/teploy-arcade-release
           go build -o "$RUNNER_TEMP/teploy-arcade-verify" ./cmd/teploy-arcade-verify
+      - name: Refuse a release older than the newest published one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            bash scripts/check-promote-order.sh "$TAG" "$ALLOW_DOWNGRADE"
       - name: Verify complete draft and publish release
         env:
+          GH_TOKEN: ${{ github.token }}
           SIGNATURE: ${{ inputs.signature }}
         run: |
           state=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '[.isDraft,.isPrerelease] | @tsv')
@@ -148,6 +167,39 @@ jobs:
           bash scripts/verify-release.sh draft
           gh release edit "$TAG" --draft=false --latest
       - name: Download and verify the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-release.sh published
+
+  # The image, from the published release verified again here.
+  # Re-dispatching promote for the newest release reruns this.
+  distribute:
+    if: github.event_name == 'workflow_dispatch'
+    needs: promote
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+      - name: Provision tools
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          # promote checked the environment's root against this file.
+          cp internal/releasesign/roots/stable.json "$RUNNER_TEMP/root.json"
+          go build -o "$RUNNER_TEMP/teploy-arcade-release" ./cmd/teploy-arcade-release
+          go build -o "$RUNNER_TEMP/teploy-arcade-verify" ./cmd/teploy-arcade-verify
+      - name: Download and verify the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/verify-release.sh published
 
       # The image is the Dockerfile's runtime stage with its `build` stage

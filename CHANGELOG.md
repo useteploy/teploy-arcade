@@ -19,3 +19,9 @@ described in their GitHub release notes.
   after the offline co-signature verifies. The image is built from the
   verified linux/amd64 binary instead of a separate build from source, then
   scanned and pushed.
+- **Promotion cannot roll `latest` back by accident.** `promote` refuses a
+  tag older than the newest published release unless dispatched with
+  `allow_downgrade=true`. The image is built, scanned and pushed by a
+  separate `distribute` job without write access to the repository, which
+  verifies the published release again first. The README pins the
+  verifier's version instead of `@latest`.

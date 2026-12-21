@@ -84,3 +84,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: bash scripts/test-release-signing.sh dist --image
+      - name: Promote refuses releases older than the newest published one
+        run: bash scripts/test-check-promote-order.sh
