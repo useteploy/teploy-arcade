@@ -12,7 +12,7 @@ require (
 	github.com/rclone/rclone v1.76.1
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
-	golang.org/x/oauth2 v0.37.0
+	golang.org/x/oauth2 v0.38.0
 )
 
 require (
